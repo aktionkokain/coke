@@ -31,8 +31,6 @@ jobs:
             throw "Release tag $env:GITHUB_REF_NAME must match Cargo version v$version"
           }
 
-      # package.ps1 builds the proxy and every default mod for i686 before it
-      # stages dist\, so a fresh runner has the mod DLLs it needs.
       - name: Build release layout
         shell: pwsh
         run: ./scripts/package.ps1
@@ -43,7 +41,7 @@ jobs:
         run: |
           ./build.ps1 -Test
           ./build.ps1
-          Copy-Item CokeManager.exe,CokeSetup.exe,catalog.json ../dist/
+          Copy-Item CokeManager.exe,CokeSetup.exe ../dist/
           Copy-Item ../LICENSE ../dist/LICENSE.txt
           Get-ChildItem ../dist -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name

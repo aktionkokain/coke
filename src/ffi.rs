@@ -32,6 +32,15 @@ pub struct Point {
     pub y: i32,
 }
 
+#[repr(C)]
+pub struct MinMaxInfo {
+    pub reserved: Point,
+    pub max_size: Point,
+    pub max_position: Point,
+    pub min_track: Point,
+    pub max_track: Point,
+}
+
 /// `MSG` for the small modal prompt's message loop.
 #[repr(C)]
 pub struct Msg {
@@ -166,6 +175,7 @@ pub const SW_FORCEMINIMIZE: i32 = 11;
 pub const SW_MAXIMIZE: i32 = 3;
 pub const SW_RESTORE: i32 = 9;
 
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_SIZE: u32 = 0x0005;
 pub const WM_WINDOWPOSCHANGED: u32 = 0x0047;
 pub const WM_ACTIVATEAPP: u32 = 0x001c;

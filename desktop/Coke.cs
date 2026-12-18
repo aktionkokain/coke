@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -14,6 +14,7 @@ using System.Reflection;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 class Catalog : Dictionary<string, byte[]>
 {
     public static string[] Assets =
@@ -39,10 +40,10 @@ class Catalog : Dictionary<string, byte[]>
             return BitConverter.ToString(sha.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
     }
 
-    public Catalog(Func<string, byte[]> fetch) : base(StringComparer.OrdinalIgnoreCase)
+    public Catalog(Func<string, byte[]> fetch, bool core = true) : base(StringComparer.OrdinalIgnoreCase)
     {
         string sums = Encoding.UTF8.GetString(fetch("SHA256SUMS.txt")).TrimStart('\ufeff');
-        if (Regex.IsMatch(sums, @"(?im)^[a-f0-9]{64}[ \t]+catalog\.json\r?$"))
+        if (!core && Regex.IsMatch(sums, @"(?im)^[a-f0-9]{64}[ \t]+catalog\.json\r?$"))
         {
             var index = fetch("catalog.json");
             if (!Regex.IsMatch(sums, "(?im)^" + Hash(index) + @"[ \t]+catalog\.json\r?$"))
@@ -51,7 +52,7 @@ class Catalog : Dictionary<string, byte[]>
         }
 
         long budget = 134217728;
-        foreach (string name in Assets)
+        foreach (string name in Assets.Where(n => n.EndsWith(".zip") != core))
         {
             byte[] data = fetch(name);
             if (!Regex.IsMatch(sums, "(?im)^" + Hash(data) + @"[ \t]+\*?" + Regex.Escape(name) + @"\r?$"))
@@ -79,7 +80,7 @@ class Catalog : Dictionary<string, byte[]>
             }
         }
 
-        if (!Mods.Any() || !Keys.Any(k => k.StartsWith("profiles/")))
+        if (!core && (!Mods.Any() || !Keys.Any(k => k.StartsWith("profiles/")) || !ContainsKey("coke/catalog.json")))
             throw new IOException("Empty catalog");
     }
 
@@ -104,16 +105,22 @@ class Catalog : Dictionary<string, byte[]>
         var candidates = new List<string>();
         byte[] b = File.ReadAllBytes(exe);
         Func<int, int> word = i => BitConverter.ToInt32(b, i);
+        if (b.Length < 64 || b[0] != 'M' || b[1] != 'Z')
+            return matches;
         int p = word(60);
+        if (p < 64 || p > b.Length - 84)
+            return matches;
         if (word(p) != 17744 || BitConverter.ToUInt16(b, p + 4) != 332)
             return matches;
         int section = p + 24 + BitConverter.ToUInt16(b, p + 20);
         for (int j = 0; j < BitConverter.ToUInt16(b, p + 6); j++, section += 40)
         {
+            if (section > b.Length - 40)
+                return matches;
             if (Encoding.ASCII.GetString(b, section, 5) != ".text")
                 continue;
             int n = word(section + 8), raw = word(section + 16), offset = word(section + 20);
-            if (n <= 0 || n > 67108864)
+            if (n <= 0 || n > 67108864 || raw < 0 || offset < 0 || offset > b.Length - raw)
                 break;
             uint h = 2166136261;
             for (int i = 0; i < n; i++)
@@ -142,7 +149,7 @@ class Catalog : Dictionary<string, byte[]>
     }
 }
 
-class Game
+partial class Game
 {
     public string Exe, Root;
     public Catalog Data;
@@ -173,55 +180,6 @@ class Game
         return File.Exists(At(Consent(mod)));
     }
 
-    public void Apply(Dictionary<string, byte[]> changes)
-    {
-        if (Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Exe)).Length > 0)
-            throw new IOException("Close the game first.");
-        var undo = new Stack<Action>();
-        try
-        {
-            foreach (var pair in changes)
-            {
-                string dest = At(pair.Key), dir = Path.GetDirectoryName(dest);
-                for (var d = new DirectoryInfo(dir); d != null; d = d.Parent)
-                {
-                    if (d.Exists && (d.Attributes & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException("Linked folder: " + d);
-                    if (d.FullName == Root)
-                        break;
-                }
-
-                Directory.CreateDirectory(dir);
-                bool exists = File.Exists(dest);
-                if (exists && (File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Linked file");
-                if (exists && pair.Value != null && File.ReadAllBytes(dest).SequenceEqual(pair.Value))
-                    continue;
-                string backup = dest + "." + Guid.NewGuid().ToString("N") + ".bak";
-                if (exists)
-                {
-                    File.Move(dest, backup);
-                    undo.Push(() => File.Move(backup, dest));
-                }
-
-                if (pair.Value != null)
-                {
-                    using (var f = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
-                    {
-                        undo.Push(() => File.Delete(dest));
-                        f.Write(pair.Value, 0, pair.Value.Length);
-                    }
-                }
-            }
-        }
-        catch
-        {
-            while (undo.Count > 0)
-                undo.Pop()();
-            throw;
-        }
-    }
-
     public List<string> Recommended = new List<string>();
     public bool Runtime;
     public IEnumerable<string> Profiles()
@@ -235,8 +193,9 @@ class Game
     {
         if (key == null)
             return "Choose a profile.";
-        string status = Catalog.Field(Encoding.UTF8.GetString(Data[key]), "status");
-        return "Profile status: " + (status == "" ? "unknown" : status) + ".  " + (!Recommended.Contains(key) ? "Manual override. This profile may be incompatible. Coke can enter safe mode." : Runtime ? "Steam detected. The disk image differs. Coke checks the loaded build at startup." : "Build matches the executable on disk.");
+        if (!Recommended.Contains(key))
+            return "This profile is for a different build. The game may start in safe mode.";
+        return Path.GetFileNameWithoutExtension(key) + "  •  Recommended for " + Path.GetFileNameWithoutExtension(Exe);
     }
 
     public void Install(string profile, bool core, bool select = false)
@@ -251,7 +210,7 @@ class Game
             var utf = new UTF8Encoding(false, true);
             string old = utf.GetString(File.Exists(At(cfg)) ? File.ReadAllBytes(At(cfg)) : Data[cfg]);
             string clean = Regex.Replace(old, @"(?im)^[ \t]*(profile|build_profile|game_profile)[ \t]*=.*$", "");
-            plan[cfg] = utf.GetBytes(clean.TrimEnd() + "\r\nprofile=" + profile + "\r\n");
+            plan[cfg] = utf.GetBytes("profile=" + profile + "\r\n" + clean);
         }
 
         if (core)
@@ -324,7 +283,7 @@ class Game
             try
             {
                 foreach (var dir in Directory.GetDirectories(root).Where(d => Path.GetFileName(d).StartsWith("CM", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(d).StartsWith("Combat Mission", StringComparison.OrdinalIgnoreCase)))
-                    foreach (var f in Directory.GetFiles(dir, "CM *.exe"))
+                    foreach (var f in Directory.GetFiles(dir, "*.exe").Where(x => Path.GetFileName(x).StartsWith("CM ", StringComparison.OrdinalIgnoreCase) || Package.Classic(x)))
                         games.Add(Path.GetFullPath(f));
             }
             catch (UnauthorizedAccessException)

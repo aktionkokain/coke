@@ -15,8 +15,6 @@ scratchpad.md
 *.exp
 *.dll
 *.zip
-!dist/**/*.dll
-!dist/**/*.zip
 
 # Reverse-engineering output. Keep game code, memory dumps and extracted
 # assets out of the public repo; see docs/ai/DECOMPILING.md.
@@ -37,12 +35,17 @@ docs/scratchpad.md
 docs/rea.md
 docs/meta/ISSUES.md
 
-# dist\ is tracked on purpose: README.md and docs/user/INSTALL.md link straight
-# to dist/PROFILES.zip, and that same zip is uploaded to releases. Only drop-in
-# release artifacts belong here; compiler output stays in target/.
-/dist/staging/
+# Only core release artifacts belong in this repository.
+/mods/
+/profiles/
+/dist/*
+!/dist/opengl32.dll
+!/dist/coke_config.ini
+!/dist/SHA256SUMS.txt
 /.coke-package-*/
 handoff.md
 /temp
 /desktop/*.exe
 /desktop/catalog.json
+
+/desktop/Coke.ico

@@ -334,12 +334,16 @@ unsafe fn run(owner: Hwnd, mode: u8) {
             return;
         }
 
-        let archive_path = format!("{RELEASE_PATH}/download/{tag}/{PROFILES_ZIP}");
+        let archive_path = if release
+            .assets
+            .iter()
+            .any(|asset| asset.name == PROFILES_ZIP)
+        {
+            format!("{RELEASE_PATH}/download/{tag}/{PROFILES_ZIP}")
+        } else {
+            format!("/aktionkokain/Combat-Mission-Mods/releases/latest/download/{PROFILES_ZIP}")
+        };
         let matching_profile = !is_newer(VERSION, &tag)
-            && release
-                .assets
-                .iter()
-                .any(|asset| asset.name == PROFILES_ZIP)
             && config().profile.is_none()
             && profile::profile().is_none()
             && check_release_profile(&archive_path)
@@ -352,7 +356,7 @@ unsafe fn run(owner: Hwnd, mode: u8) {
                     "Coke profiles",
                     "A profile matches this game build",
                     &format!(
-                        "Download {PROFILES_ZIP} from Coke {tag}, place it next to the game executable, and restart the game."
+                        "Download {PROFILES_ZIP} from the profile collection, place it next to the game executable, and restart the game."
                     ),
                     &[("Download profiles", 1), ("Later", 0)],
                     0,
@@ -366,7 +370,7 @@ unsafe fn run(owner: Hwnd, mode: u8) {
 
         let release_url = format!("https://{RELEASE_HOST}{RELEASE_PATH}/tag/{tag}");
         let profile_note = if matching_profile {
-            "\n\nThis release also includes a profile that matches your game build. Install the release and its PROFILES.zip together."
+            "\n\nA matching profile is available. Use Coke Manager to select it after updating."
         } else {
             ""
         };

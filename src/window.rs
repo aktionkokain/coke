@@ -62,6 +62,31 @@ pub unsafe fn work_area() -> Rect {
     }
 }
 
+fn limit_client(size: i32, min: i32, max: i32) -> i32 {
+    if max == 0 {
+        size.max(min)
+    } else {
+        size.min(max).max(min)
+    }
+}
+
+#[test]
+fn framed_client_bounds() {
+    assert_eq!(limit_client(900, 0, 0), 900);
+    assert_eq!(limit_client(900, 1024, 0), 1024);
+    assert_eq!(limit_client(900, 0, 800), 800);
+    assert_eq!(limit_client(900, 1024, 800), 1024);
+}
+
+fn framed_client(cfg: &Config, mw: i64, mh: i64) -> (i32, i32) {
+    let [min_w, min_h, max_w, max_h] = cfg.window_limits;
+    let pct = cfg.window_scale.clamp(25, 100) as i64;
+    (
+        limit_client(((mw * pct) / 100).max(640) as i32, min_w, max_w),
+        limit_client(((mh * pct) / 100).max(480) as i32, min_h, max_h),
+    )
+}
+
 /// Outer rectangle (position + size) for a framed window: `window_scale` percent
 /// of the monitor, centred in the work area.
 ///
@@ -74,9 +99,7 @@ pub unsafe fn framed_geometry(hwnd: Hwnd) -> (i32, i32, i32, i32) {
         let mon = monitor_rect(hwnd);
         let mw = (mon.right - mon.left).max(1) as i64;
         let mh = (mon.bottom - mon.top).max(1) as i64;
-        let pct = cfg.window_scale.clamp(25, 100) as i64;
-        let cw = ((mw * pct) / 100).max(640) as i32;
-        let ch = ((mh * pct) / 100).max(480) as i32;
+        let (cw, ch) = framed_client(&cfg, mw, mh);
         let mut r = Rect {
             left: 0,
             top: 0,
@@ -122,11 +145,7 @@ pub unsafe fn compute_logical_size(cfg: &Config) -> (i32, i32) {
         if cfg.start_fullscreen {
             return (mw as i32, mh as i32);
         }
-        let pct = cfg.window_scale.clamp(25, 100) as i64;
-        (
-            ((mw * pct) / 100).max(640) as i32,
-            ((mh * pct) / 100).max(480) as i32,
-        )
+        framed_client(cfg, mw, mh)
     }
 }
 
@@ -741,6 +760,47 @@ pub unsafe extern "system" fn custom_wndproc(
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                     );
                 }
+            }
+            WM_GETMINMAXINFO
+                if lparam != 0
+                    && WINDOW_MODE.load(Ordering::Relaxed) != 1
+                    && config().window_limits != [0; 4] =>
+            {
+                let result = call_original(hwnd, msg, wparam, lparam);
+                let info = &mut *(lparam as *mut MinMaxInfo);
+                let mut r = Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if AdjustWindowRect(&mut r, FRAMED_STYLE, 0) != 0 {
+                    let [min_w, min_h, max_w, max_h] = config().window_limits;
+                    let apply = |lo: &mut i32, hi: &mut i32, min: i32, max: i32, frame: i32| {
+                        if min > 0 {
+                            *lo = (*lo).max(min + frame);
+                        }
+                        if max > 0 {
+                            *hi = (*hi).min(max + frame);
+                        }
+                        *hi = (*hi).max(*lo);
+                    };
+                    apply(
+                        &mut info.min_track.x,
+                        &mut info.max_track.x,
+                        min_w,
+                        max_w,
+                        r.right - r.left,
+                    );
+                    apply(
+                        &mut info.min_track.y,
+                        &mut info.max_track.y,
+                        min_h,
+                        max_h,
+                        r.bottom - r.top,
+                    );
+                }
+                return result;
             }
             WM_SIZE => {
                 log_window_manip("WM_SIZE", hwnd, wparam, lparam);

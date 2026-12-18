@@ -25,7 +25,9 @@ pub struct Config {
     /// Logical resolution. 0 means "the monitor's native resolution".
     pub width: i32,
     pub height: i32,
-    /// Framed window size as a percentage of the logical resolution.
+    /// Client dimensions in pixels. Zero leaves the corresponding bound unset.
+    pub window_limits: [i32; 4],
+    /// Framed window size as a percentage of the monitor.
     pub window_scale: u32,
     /// Pixels shaved off the borderless fullscreen window so Windows does not
     /// classify it as a fullscreen app. 0 = cover the monitor exactly.
@@ -157,6 +159,7 @@ impl Default for Config {
             width: 0,
             height: 0,
             window_scale: 75,
+            window_limits: [0; 4],
             fullscreen_inset: 1,
             fullscreen_inset_edge: 0,
             stretch: true,
@@ -299,6 +302,13 @@ pub fn apply_setting(cfg: &mut Config, key: &str, value: &str) {
         "height" | "resolution_y" => {
             if let Ok(v) = value.parse::<i32>() {
                 cfg.height = v;
+            }
+        }
+        "min_window_width" | "min_window_height" | "max_window_width" | "max_window_height" => {
+            if let Ok(v @ 0..=32767) = value.parse::<i32>() {
+                let index =
+                    usize::from(key.starts_with("max")) * 2 + usize::from(key.ends_with("height"));
+                cfg.window_limits[index] = v;
             }
         }
         "window_scale" | "window_size" | "windowed_scale" => {
@@ -520,6 +530,26 @@ mod tests {
         assert!(!cfg.stretch);
         assert_eq!(cfg.priority, 4);
         assert_eq!(cfg.vsync, Some(0));
+    }
+
+    #[test]
+    fn window_limit_keys_are_independent() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.window_limits, [0; 4]);
+        for (i, key) in [
+            "min_window_width",
+            "min_window_height",
+            "max_window_width",
+            "max_window_height",
+        ]
+        .iter()
+        .enumerate()
+        {
+            apply_setting(&mut cfg, key, &(800 + i).to_string());
+            apply_setting(&mut cfg, key, "-1");
+            apply_setting(&mut cfg, key, "32768");
+        }
+        assert_eq!(cfg.window_limits, [800, 801, 802, 803]);
     }
 
     #[test]

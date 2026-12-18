@@ -1,5 +1,11 @@
 # Coke architecture review
 
+## Implementation status
+
+The active [architecture map](../skills/coke-mod-overview/SKILL.md) follows the repository split. Mod sources and profiles now live in Combat-Mission-Mods. The Windows client reads a checksummed catalog, enforces extraction limits, records native versions with their hashes, and stages native and INI changes through Transaction.cs. Selecting an installation offers recovery if a transaction was interrupted. Each external content package commits separately. A failure during a multi-package operation can leave earlier packages installed. Live game timing and power-loss behavior still need testing.
+
+## Original review before the split
+
 Static review of the Rust tree at `D:\coke` and the adjacent C# manager sources. Runtime performance and recovery behavior remain unmeasured.
 
 **Keep the process boundary and synchronous rendering model.** The most useful next investment is a tested release contract. It would let new mods and game builds ship with fewer manager changes.

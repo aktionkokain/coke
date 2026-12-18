@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -12,6 +12,119 @@ using System.Net;
 class Window : Form
 {
     Catalog data = Bundle();
+    ComboBox scope = new ComboBox(), category = new ComboBox();
+    HashSet<Package> replace = new HashSet<Package>();
+    ToolStripButton download, update;
+    static string LocalRepo()
+    {
+        var here = AppDomain.CurrentDomain.BaseDirectory;
+        return new[]
+        {
+            Path.Combine(here, "Combat-Mission-Mods"),
+            Path.GetFullPath(Path.Combine(here, "..", "..", "Combat-Mission-Mods"))
+        }.FirstOrDefault(d => File.Exists(Path.Combine(d, "core", "SHA256SUMS.txt")));
+    }
+
+    public static Catalog Fetch(string dir, bool web = false)
+    {
+        var core = Bundle();
+        if (!web && dir == null)
+            dir = LocalRepo();
+        Catalog add;
+        if (dir != null)
+            add = new Catalog(k => File.ReadAllBytes(Path.Combine(dir, "core", k)), false);
+        else
+            using (var client = Package.ClientForGithub())
+                add = new Catalog(k => client.DownloadData(Package.Feed + k), false);
+        foreach (var kv in add)
+            core.Add(kv.Key, kv.Value);
+        Package.Load(core);
+        return core;
+    }
+
+    void StartGame(bool safe)
+    {
+        if (game == null)
+            return;
+        var start = new ProcessStartInfo(game.Exe)
+        {
+            WorkingDirectory = game.Root,
+            UseShellExecute = false
+        };
+        if (safe)
+            start.EnvironmentVariables["COKE_SAFE_START"] = "1";
+        Process.Start(start);
+        status.Text = safe ? "Safe start requested for this launch only." : "Started " + Path.GetFileName(game.Exe);
+    }
+
+    async void SaveDownload()
+    {
+        var m = Current;
+        if (m == null || !m.Manual)
+            return;
+        if (m.id == "combat-mission-aio" && String.IsNullOrEmpty(m.sha256))
+        {
+            Process.Start("https://github.com/Yuimi062/Combat-Mission-AIO/archive/abebe3d0b67b1a40b07e25843c22a6690da5f40f.zip");
+            return;
+        }
+
+        using (var dialog = new SaveFileDialog
+        {
+            FileName = m.asset,
+            Filter = "ZIP archive|*.zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        }
+
+        )
+        {
+            if (dialog.ShowDialog() != DialogResult.OK)
+                return;
+            string dest = dialog.FileName;
+            await Work("Downloading and verifying " + m.name + "...", () => Task.Run(() =>
+            {
+                var f = m.Payload();
+                try
+                {
+                    File.Copy(f, dest, false);
+                }
+                finally
+                {
+                    m.ReleaseFile(f);
+                }
+
+                return "Saved " + dest;
+            }));
+        }
+    }
+
+    bool Different(Package m)
+    {
+        return !m.App && !m.Content && !m.Manual && m.Installed(game) && data.ContainsKey(m.Key) && !game.Same(m.Key);
+    }
+
+    bool NewVersion(Package m)
+    {
+        if (!m.Installed(game))
+            return false;
+        Version before, after;
+        return System.Version.TryParse(Version(m).TrimStart('v'), out before) && System.Version.TryParse(m.version.TrimStart('v'), out after) && after > before;
+    }
+
+    void QueueReplace()
+    {
+        var m = Current;
+        if (m == null || (!Different(m) && !NewVersion(m)))
+            return;
+        if (!replace.Add(m))
+        {
+            replace.Remove(m);
+            pending.Remove(m);
+        }
+        else
+            pending.Add(m);
+        Render();
+    }
+
     Game game;
     List<Package> mods;
     HashSet<Package> forceOff = new HashSet<Package>();
@@ -21,7 +134,7 @@ class Window : Form
     ListView list = new ListView();
     Label state = new Label();
     StatusStrip bar = new StatusStrip();
-    ToolStripStatusLabel status = new ToolStripStatusLabel(), source = new ToolStripStatusLabel("Bundled catalog");
+    ToolStripStatusLabel status = new ToolStripStatusLabel(), source = new ToolStripStatusLabel("Waiting for catalog");
     ToolStripProgressBar progress = new ToolStripProgressBar();
     ToolStripButton review, launch, import, verify;
     bool drawing, working;
@@ -92,14 +205,17 @@ class Window : Form
     {
         game = null;
         forceOff.Clear();
+        replace.Clear();
         pending.Clear();
         profiles.Items.Clear();
         state.Text = "Select a game";
         if (games.SelectedItem != null)
         {
             game = new Game((string)games.SelectedItem, data);
-            foreach (string k in game.Profiles())
-                profiles.Items.Add(k);
+            game.OfferRecovery(this);
+            if (!Package.Classic(game.Exe))
+                foreach (string k in game.Profiles())
+                    profiles.Items.Add(k);
             string cfg = game.At("coke_config.ini");
             string configured = File.Exists(cfg) ? Catalog.Field(File.ReadAllText(cfg), "profile").Replace('\\', '/') : "";
             if (profiles.Items.Contains(configured))
@@ -107,7 +223,7 @@ class Window : Form
             else if (game.Recommended.Count > 0)
                 profiles.SelectedIndex = 0;
             else
-                state.Text = "Choose a profile manually. Companion apps run independently of Coke.";
+                state.Text = "No recommended Coke profile.";
         }
 
         Render();
@@ -127,27 +243,24 @@ class Window : Form
                 games.SelectedIndex = Math.Max(0, found.IndexOf(old));
             else
                 ChangeGame();
-            return "Scan complete at " + DateTime.Now.ToLongTimeString() + "   |   " + found.Count + " games   |   " + mods.Count + " catalog entries";
+            return "Scan complete at " + DateTime.Now.ToLongTimeString() + "   |   " + found.Count + " games   |   " + mods.Count + " catalog entries   |   " + mods.Count(m => m.Installed(game)) + " installed";
         });
     }
 
     async void RefreshRepo(string dir)
     {
+        if (pending.Count != 0 && !Ask("Refreshing the catalog clears your queued changes. Continue?"))
+            return;
         await Work(dir == null ? "Refreshing GitHub release and checking SHA-256..." : "Reading local release...", async () =>
         {
-            Catalog next = await Task.Run(() =>
-            {
-                if (dir != null)
-                    return new Catalog(k => File.ReadAllBytes(Path.Combine(dir, k)));
-                using (var c = Package.ClientForGithub())
-                    return new Catalog(k => c.DownloadData("https://github.com/aktionkokain/coke/releases/latest/download/" + k));
-            });
+            Catalog next = await Task.Run(() => Fetch(dir, dir == null));
             var checkedMods = Package.Load(next);
             data = next;
             mods = checkedMods;
-            source.Text = dir == null ? "GitHub / aktionkokain/coke" : Path.GetFileName(dir);
+            Package.Local = dir ?? LocalRepo();
+            source.Text = dir == null ? "Combat-Mission-Mods • GitHub" : "Local library";
             ChangeGame();
-            return "Refresh complete   |   " + mods.Count + " entries   |   " + DateTime.Now.ToLongTimeString();
+            return "Refresh complete  •  " + mods.Count + " entries  •  " + mods.Count(NewVersion) + " updates  •  " + mods.Count(Different) + " different DLLs  •  " + DateTime.Now.ToLongTimeString();
         });
     }
 
@@ -155,19 +268,23 @@ class Window : Form
     {
         if (!m.Installed(game))
             return "-";
+        if (m.Content)
+            return File.ReadLines(m.Receipt(game)).Skip(1).FirstOrDefault() ?? "Local";
         if (!m.App)
-            return data.ContainsKey(m.Key) && game.Same(m.Key) ? m.version : "Other build";
+            return data.ContainsKey(m.Key) && game.Same(m.Key) ? m.version : m.TrackedVersion(game);
         var path = Path.Combine(m.Home, ".coke-version");
         return File.Exists(path) ? File.ReadAllText(path) : "Installed";
     }
 
     string ActionFor(Package m)
     {
-        if (m.App)
+        if (replace.Contains(m))
+            return NewVersion(m) ? "Update" : "Replace";
+        if (m.App || m.Content)
             return m.Installed(game) ? "Archive" : "Install";
-        if (!m.Active(game))
-            return "Enable";
-        return data.ContainsKey(m.Key) && !game.Same(m.Key) && !forceOff.Contains(m) ? "Replace" : "Disable";
+        if (!m.Installed(game))
+            return "Install";
+        return m.Active(game) ? "Disable" : Different(m) ? "Replace and enable" : "Enable";
     }
 
     void Render()
@@ -176,19 +293,23 @@ class Window : Form
         var selected = Current;
         list.BeginUpdate();
         list.Items.Clear();
-        foreach (var m in mods.OrderBy(m => m.name))
+        foreach (var m in mods.OrderByDescending(m => m.Active(game)).ThenByDescending(m => m.Installed(game)).ThenBy(m => m.name))
         {
             if ((m.name + " " + m.description + " " + m.category + " " + m.author).IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) < 0)
                 continue;
-            bool available = m.App || data.ContainsKey(m.Key);
-            if (filter.SelectedIndex == 1 && !m.Fits(game) || filter.SelectedIndex == 2 && !m.Installed(game) || filter.SelectedIndex == 3 && !pending.Contains(m) || filter.SelectedIndex == 4 && !m.App)
+            if (scope.SelectedIndex == 1 && m.engine != "CMx1" || scope.SelectedIndex == 2 && m.engine == "CMx1" || scope.SelectedIndex >= 3 && !m.ForTitle(Package.Titles[scope.SelectedIndex - 3]))
                 continue;
-            string label = !m.Fits(game) ? "Other game" : !available ? "Source only" : m.Active(game) ? (m.App ? "Installed" : "Enabled") : m.Installed(game) ? "Disabled" : "Available";
+            if (category.SelectedIndex > 0 && m.category != category.Text)
+                continue;
+            bool available = m.Content || m.Manual || m.App || data.ContainsKey(m.Key);
+            if (filter.SelectedIndex == 1 && !m.Fits(game) || filter.SelectedIndex == 2 && !m.Installed(game) || filter.SelectedIndex == 3 && !pending.Contains(m) || filter.SelectedIndex == 4 && !m.App || filter.SelectedIndex == 5 && !NewVersion(m) && !Different(m))
+                continue;
+            string label = m.Manual ? "Download ZIP" : !m.Fits(game) ? "Other game" : !available ? "Unavailable" : NewVersion(m) ? "Update available" : Different(m) ? "DLL differs" : m.Active(game) ? (m.App || m.Content ? "Installed" : "Enabled") : m.Installed(game) ? "Disabled" : "Available";
             var row = new ListViewItem(new[] { pending.Contains(m) ? ActionFor(m) : "", m.name, label, Version(m), available ? m.version : "-", m.category, m.author, m.description });
             row.Tag = m;
-            row.Checked = pending.Contains(m);
+            row.Checked = replace.Contains(m) || m.Active(game) != pending.Contains(m);
             list.Items.Add(row);
-            if (!available || !m.Fits(game))
+            if (!available || (!m.Fits(game) && !m.Manual))
                 row.ForeColor = SystemColors.GrayText;
             if (m == selected)
                 row.Selected = true;
@@ -206,14 +327,19 @@ class Window : Form
         review.Text = "Review changes (" + pending.Count + ")";
         review.Enabled = pending.Count > 0;
         var m = Current;
+        download.Enabled = m != null && m.Manual;
+        update.Enabled = m != null && m.Fits(game) && (Different(m) || NewVersion(m));
+        update.Text = m != null && replace.Contains(m) ? "Undo update" : m != null && Different(m) ? "Replace DLL" : "Update";
         launch.Enabled = m != null && m.App && m.Installed(game) && m.Fits(game);
         verify.Enabled = m != null && m.App;
         import.Enabled = m != null && m.App && m.Fits(game) && !m.Installed(game);
         info.Text = files.Text = "";
         if (m == null)
             return;
-        info.Text = m.name + "\r\n\r\n" + m.description + "\r\n\r\nType   " + (m.App ? "Standalone app" : "Coke DLL") + "\r\nCategory   " + m.category + "\r\nAuthor   " + m.author + "\r\nGame   " + (m.games.Length == 0 ? "No title restriction declared" : String.Join(", ", m.games)) + "\r\n\r\nhttps://github.com/" + m.repository + "\r\n\r\n" + (m.App ? "Installed per Windows user. No Coke proxy required. Archive retains the entire folder." : data.ContainsKey(m.Key) ? "Check the row to queue a change. Native code runs inside the game on restart." : "Source only. No DLL was shipped in this release.");
-        files.Text = m.App ? m.Launcher : game == null ? "" : game.At(m.Key) + "\r\n\r\n" + game.At(Game.Consent(m.Key)) + (m.settings == null ? "" : "\r\n\r\n" + game.At("coke/" + m.settings)) + (data.ContainsKey(m.Key) ? "\r\n\r\nRelease SHA-256\r\n" + Catalog.Hash(data[m.Key]) : "");
+        string title = m.games.Length == 0 ? "All CMx2 games" : String.Join(", ", m.games);
+        info.Text = m.name + "\r\n\r\n" + m.description + "\r\n\r\n" + (m.engine ?? "CMx2") + "  •  " + m.category + "\r\n" + title + "\r\n\r\n" + m.author + "\r\n" + m.repository + "\r\n\r\n" + (m.Manual ? "Click Download ZIP. Setup is manual." : m.Content ? "Check to install. Uncheck to archive. Existing unrelated files are preserved." : m.App ? "Standalone app. No Coke installation required." : Different(m) ? "Installed DLL differs from this release. Replace DLL queues a backed-up replacement." : "Checked means enabled. Uncheck to disable at next launch.");
+        files.Text = m.Content ? m.target + " / " + m.entry + "\r\n" + (m.size / 1048576.0).ToString("0.0") + " MB" : m.Manual ? m.entry : m.App ? m.Launcher : game == null ? "" : game.At(m.Key) + "\r\n\r\n" + game.At(Game.Consent(m.Key));
+        files.Text += "\r\n\r\nSHA-256\r\n" + m.sha256;
     }
 
     async void Commit()
@@ -221,27 +347,69 @@ class Window : Form
         if (game == null || pending.Count == 0)
             return;
         var todo = pending.ToArray();
-        if (!Ask(game.Root + "\n\n" + String.Join("\n", todo.Select(m => ActionFor(m) + "   " + m.name + "   " + (m.App ? m.repository : Catalog.Hash(data[m.Key]).Substring(0, 12)))) + "\n\nNative DLLs run inside the game. Apps download from the listed publisher to LocalAppData. Backups are retained. Apply?"))
+        foreach (var group in mods.Where(x => !String.IsNullOrEmpty(x.group)).GroupBy(x => x.group))
+        {
+            if (group.Count(x => replace.Contains(x) || x.Active(game) != pending.Contains(x)) > 1)
+            {
+                MessageBox.Show(this, "Choose only one " + group.Key + " variant.");
+                return;
+            }
+        }
+
+        string summary = game.Root + "\n\n" + String.Join("\n", todo.Take(17).Select(m => ActionFor(m) + "   " + m.name)) + (todo.Length > 17 ? "\nPlus " + (todo.Length - 17) + " more" : "");
+        if (!Ask(summary + "\n\nApply these changes?" + (todo.Any(m => m.kind == "native") ? " Native DLLs run inside the game." : "")))
             return;
         await Work("Applying changes. Downloading selected apps may take several minutes...", async () =>
         {
             try
             {
+                foreach (var m in todo.Where(x => x.Content).OrderByDescending(x => x.Present(game)))
+                {
+                    status.Text = ActionFor(m) + "  •  " + m.name;
+                    bar.Refresh();
+                    await Task.Run(() =>
+                    {
+                        bool upgrade = replace.Contains(m);
+                        m.ToggleContent(game, upgrade);
+                    });
+                    pending.Remove(m);
+                    replace.Remove(m);
+                }
+
                 foreach (var m in todo.Where(x => x.App))
                 {
-                    if (m.Installed(game))
-                        Directory.Move(m.Home, m.Home + ".backup-" + Guid.NewGuid().ToString("N"));
-                    else
-                        await Task.Run(() => m.Download());
+                    string backup = m.Home + ".backup-" + Guid.NewGuid().ToString("N");
+                    bool exists = m.Installed(game);
+                    if (exists)
+                        Directory.Move(m.Home, backup);
+                    try
+                    {
+                        if (!exists || replace.Contains(m))
+                            await Task.Run(() => m.Download());
+                    }
+                    catch
+                    {
+                        if (exists && !Directory.Exists(m.Home))
+                            Directory.Move(backup, m.Home);
+                        throw;
+                    }
+
+                    replace.Remove(m);
                     pending.Remove(m);
                 }
 
                 var changes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-                foreach (var m in todo.Where(x => !x.App))
-                    game.Plan(changes, m.Key, ActionFor(m) != "Disable", m.settings);
+                foreach (var m in todo.Where(x => x.kind == "native"))
+                {
+                    bool enable = ActionFor(m) != "Disable";
+                    game.Plan(changes, m.Key, enable, m.settings);
+                    if (enable)
+                        changes[m.VersionFile] = m.VersionRecord(data[m.Key]);
+                }
                 if (changes.Count > 0)
                     await Task.Run(() => game.Apply(changes));
                 forceOff.Clear();
+                replace.Clear();
                 pending.Clear();
                 return "Applied " + todo.Length + " changes. Restart the game for native mods.";
             }
@@ -298,6 +466,14 @@ class Window : Form
         ClientSize = new Size(1190, 640);
         MinimumSize = new Size(1080, 490);
         StartPosition = FormStartPosition.CenterScreen;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Package.Local = LocalRepo();
+        if (Package.Local != null)
+        {
+            data = Fetch(Package.Local);
+            source.Text = "Local • Combat-Mission-Mods";
+        }
+
         mods = Package.Load(data);
         var tools = new ToolStrip
         {
@@ -305,11 +481,13 @@ class Window : Form
             Padding = new Padding(5, 5, 0, 5)
         };
         Cmd(tools, "Scan games", () => Scan(null));
-        Cmd(tools, "Browse...", () =>
+        Cmd(tools, "Find game...", () =>
         {
             using (var f = new OpenFileDialog
             {
-                Filter = "Combat Mission|CM *.exe"
+                InitialDirectory = Package.Folder(game),
+                Title = "Find a Combat Mission game executable",
+                Filter = "Combat Mission games|CM *.exe;CMBO.exe;CMBB.exe;CMAK.exe"
             }
 
             )
@@ -318,18 +496,20 @@ class Window : Form
         });
         Cmd(tools, "Coke Setup", () =>
         {
+            if (game != null && Package.Classic(game.Exe))
+                throw new IOException("Coke is for CMx2 games.");
             using (var w = new Wizard(data, game == null ? null : game.Exe))
             {
                 w.ShowDialog(this);
                 Scan(w.OpenGame);
             }
         });
-        Cmd(tools, "Set profile", () =>
+        Cmd(tools, "Use profile", () =>
         {
             string k = profiles.SelectedItem as string;
             if (k == null)
                 throw new IOException("Choose a profile first.");
-            if (Ask(game.Describe(k) + "\n\nInstall " + k + " and set profile= in coke_config.ini?"))
+            if (Ask("Use " + Path.GetFileNameWithoutExtension(k) + " for " + Path.GetFileNameWithoutExtension(game.Exe) + " on the next launch?" + (game.Recommended.Contains(k) ? "" : "\n\nThis profile may be incompatible.")))
             {
                 game.Install(k, false, true);
                 status.Text = "Profile selected. Restart to verify.";
@@ -337,25 +517,37 @@ class Window : Form
             }
         });
         tools.Items.Add(new ToolStripSeparator());
+        Cmd(tools, "Coke settings", () =>
+        {
+            if (game == null || Package.Classic(game.Exe))
+                throw new IOException("Select a CMx2 game.");
+            using (var editor = new CokeSettings(game))
+                if (editor.ShowDialog(this) == DialogResult.OK)
+                    status.Text = "Settings saved. Restart the game to apply.";
+        });
         Cmd(tools, "Refresh GitHub", () => RefreshRepo(null));
-        Cmd(tools, "Local dist...", () =>
+        var advanced = new ToolStrip
+        {
+            GripStyle = ToolStripGripStyle.Hidden,
+            Dock = DockStyle.Top
+        };
+        Cmd(advanced, "Open local library...", () =>
         {
             using (var d = new FolderBrowserDialog())
                 if (d.ShowDialog() == DialogResult.OK)
                     RefreshRepo(d.SelectedPath);
         });
-        verify = Cmd(tools, "Check ZIP", async () =>
+        verify = Cmd(advanced, "Verify app download", async () =>
         {
             var m = Current;
             await Work("Checking publisher ZIP without installing...", () => Task.Run(() => m.Download(true)));
         });
-        import = Cmd(tools, "Import ZIP", Import);
+        import = Cmd(advanced, "Install app from ZIP...", Import);
         launch = Cmd(tools, "Launch app", () => Process.Start(new ProcessStartInfo(Current.Launcher) { WorkingDirectory = Current.Home }));
-        Cmd(tools, "Launch game", () =>
-        {
-            if (game != null)
-                Process.Start(new ProcessStartInfo(game.Exe) { WorkingDirectory = game.Root });
-        });
+        Cmd(tools, "Launch game", () => StartGame(false));
+        Cmd(advanced, "Safe start once", () => StartGame(true));
+        download = Cmd(advanced, "Download ZIP", SaveDownload);
+        update = Cmd(tools, "Update", QueueReplace);
         tools.Items.Add(new ToolStripSeparator());
         review = Cmd(tools, "Review changes", Commit);
         var top = new FlowLayoutPanel
@@ -363,20 +555,29 @@ class Window : Form
             Dock = DockStyle.Top,
             Height = 33
         };
-        Row(top, "Game", games, 530);
-        Row(top, "Profile", profiles, 365);
+        Row(top, "Install to", games, 447);
+        Row(top, "Profile", profiles, 270);
         var filters = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
             Height = 34
         };
-        Row(filters, "Find", search, 200);
+        Row(filters, "Find", search, 155);
+        Row(filters, "Engine / game", scope, 217);
+        scope.Items.AddRange(new[] { "All games", "CMx1", "CMx2" });
+        scope.Items.AddRange(Package.Names);
+        scope.SelectedIndex = 0;
+        Row(filters, "Category", category, 145);
+        category.Items.AddRange(new[] { "All categories", "Overhaul", "Quality of life", "Campaign", "Graphics", "Other" });
+        category.SelectedIndex = 0;
+        category.SelectedIndexChanged += (s, e) => Render();
+        scope.SelectedIndexChanged += (s, e) => Render();
         Row(filters, "Show", filter, 125);
-        filter.Items.AddRange(new[] { "All mods", "This game", "Installed", "Queued", "Companions" });
+        filter.Items.AddRange(new[] { "All mods", "This game", "Installed", "Queued", "Companions", "Updates / changed" });
         filter.SelectedIndex = 0;
         state.Margin = new Padding(10, 6, 0, 0);
-        state.Size = new Size(600, 27);
-        filters.Controls.Add(state);
+        state.Size = new Size(250, 27);
+        top.Controls.Add(state);
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill,
@@ -395,7 +596,7 @@ class Window : Form
         int i = 0;
         foreach (var h in new[]
         {
-            "Queue",
+            "Active",
             "Name",
             "Status",
             "Installed",
@@ -406,7 +607,7 @@ class Window : Form
         }
 
         )
-            list.Columns.Add(h, new[] { 90, 155, 100, 95, 80, 92, 95, 380 }[i++]);
+            list.Columns.Add(h, new[] { 86, 220, 121, 84, 76, 96, 140, 320 }[i++]);
         var tabs = new TabControl
         {
             Dock = DockStyle.Fill
@@ -438,7 +639,7 @@ class Window : Form
         status.Spring = true;
         status.TextAlign = ContentAlignment.MiddleLeft;
         bar.Items.AddRange(new ToolStripItem[] { progress, status, source });
-        Controls.AddRange(new Control[] { split, filters, top, tools, bar });
+        Controls.AddRange(new Control[] { split, filters, top, advanced, tools, bar });
         games.SelectedIndexChanged += (s, e) => Guard(ChangeGame);
         profiles.SelectedIndexChanged += (s, e) =>
         {
@@ -452,30 +653,20 @@ class Window : Form
             if (!drawing)
                 Details();
         };
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Queue disable (keep installed DLL)", null, (s, e) =>
-        {
-            var m = Current;
-            if (m == null || m.App || !m.Active(game) || !data.ContainsKey(m.Key))
-                return;
-            forceOff.Add(m);
-            pending.Add(m);
-            Render();
-        });
-        list.ContextMenuStrip = menu;
         list.ItemCheck += (s, e) =>
         {
             if (drawing)
                 return;
             var m = (Package)list.Items[e.Index].Tag;
-            if (!m.Fits(game) || (!m.App && !data.ContainsKey(m.Key)))
+            if (m.Manual || !m.Fits(game) || (!m.Content && !m.App && !data.ContainsKey(m.Key)))
             {
                 e.NewValue = e.CurrentValue;
-                status.Text = "Unavailable for this game or release.";
+                status.Text = m.Manual ? "Use Download ZIP for this entry." : "Select the matching game under Install to.";
                 return;
             }
 
-            if (e.NewValue == CheckState.Checked)
+            replace.Remove(m);
+            if ((e.NewValue == CheckState.Checked) != m.Active(game))
                 pending.Add(m);
             else
             {
@@ -487,7 +678,18 @@ class Window : Form
             Details();
         };
         FormClosing += (s, e) => e.Cancel = working;
-        Shown += (s, e) => Scan(initial);
+        Shown += (s, e) =>
+        {
+            Scan(initial);
+        };
+        if (mods.Count == 0)
+            Shown += async (s, e) =>
+            {
+                while (working && !IsDisposed)
+                    await Task.Delay(100);
+                if (!IsDisposed)
+                    RefreshRepo(null);
+            };
     }
 
     [STAThread]
@@ -495,6 +697,10 @@ class Window : Form
     {
         try
         {
+            var context = Type.GetType("System.AppContext");
+            if (context != null)
+                foreach (string key in new[] { "Switch.System.IO.UseLegacyPathHandling", "Switch.System.IO.BlockLongPaths" })
+                    context.GetMethod("SetSwitch").Invoke(null, new object[] { key, false });
             Application.EnableVisualStyles();
             if (args.Length > 0 && args[0] == "--test")
             {

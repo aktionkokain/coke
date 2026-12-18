@@ -1,20 +1,16 @@
-# Copies the built proxy into a game folder.
-# The game files are not touched; only the proxy DLL, the config file and the
-# matching profiles/<exe name>/ folder are added. Names come from names.ini.
+# Install only the proxy and its config, leaving optional content untouched.
 param(
     # Game folder that contains the CM executable. Omitted by default; the
     # script fails with a pointer to the expected directory when it is empty.
     [string]$GameDir = "",
     # Executable name, e.g. "CM Cold War.exe". Detected when omitted.
     [string]$Exe = "",
-    [switch]$WithMods,
     [switch]$ResetConfig,
-    [switch]$ReplaceProfiles,
     [switch]$Preview
 )
 
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "mods.ps1")
+. (Join-Path $PSScriptRoot "names.ps1")
 $names = Get-CokeNames
 
 if (-not $GameDir) {
@@ -50,8 +46,6 @@ if (-not (Test-Path $exePath)) {
     throw "$Exe was not found in '$GameDir'."
 }
 
-$profileSrc = Join-Path $root "$($names.profile_dir)\$Exe"
-$profileDst = Join-Path $GameDir "$($names.profile_dir)\$Exe"
 $configPath = Join-Path $GameDir $names.config_file
 $legacyConfig = @($names.legacy_config_files -split ',' | ForEach-Object { $_.Trim() } | Where-Object { Test-Path -LiteralPath (Join-Path $GameDir $_) })
 $writeConfig = $ResetConfig -or (-not (Test-Path -LiteralPath $configPath) -and $legacyConfig.Count -eq 0)
@@ -63,37 +57,5 @@ if (-not $Preview) {
     Copy-Item -LiteralPath $dll -Destination (Join-Path $GameDir $names.proxy_dll) -Force
     if ($writeConfig) {
         Copy-Item -LiteralPath (Join-Path $root $names.config_file) -Destination $configPath -Force
-    }
-}
-
-if (Test-Path -LiteralPath $profileSrc) {
-    foreach ($file in Get-ChildItem -LiteralPath $profileSrc -File -Filter "*.ini" -Recurse) {
-        $destination = Join-Path $profileDst $file.FullName.Substring($profileSrc.Length + 1)
-        if ($ReplaceProfiles -or -not (Test-Path -LiteralPath $destination)) {
-            Write-Host "Copy profile $($file.FullName) to $destination"
-            if (-not $Preview) {
-                New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-                Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
-            }
-        } else {
-            Write-Host "Keep profile $destination"
-        }
-    }
-} else {
-    Write-Host "No bundled profiles for $Exe"
-}
-
-if ($WithMods) {
-    $coke = Join-Path $GameDir $names.mod_dir
-    foreach ($mod in Get-CokeMods) {
-        Write-Host "Copy $($mod.Stem).dll to $coke"
-        if ($mod.Config) {
-            $modConfig = Join-Path $coke $mod.Config
-            if (Test-Path -LiteralPath $modConfig) { Write-Host "Keep mod settings at $modConfig" }
-            else { Write-Host "Install mod settings at $modConfig" }
-        }
-    }
-    if (-not $Preview) {
-        Copy-CokeMods -Destination $coke -NoConsent -PreserveConfig
     }
 }

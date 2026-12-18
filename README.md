@@ -8,14 +8,14 @@ Resizable window, borderless `F11` fullscreen, live UI re-layout, alt-tab withou
 
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-b7410e?style=flat-square&logo=rust&logoColor=white)](docs/user/DEVELOPING.md#build-from-source)
 
-[Install](docs/user/INSTALL.md) · [Configure](docs/ai/CONFIG.md) · [Features](#features) · [Profiles](#profiles) · [Submods](#submods) · [Build](docs/user/DEVELOPING.md#build-from-source) · [Findings](docs/ai/FINDINGS.md) · [Porting](docs/ai/PORTING.md) · [Changelog](docs/meta/CHANGELOG.md)
+[Install](docs/user/INSTALL.md) &middot; [Configure](docs/ai/CONFIG.md) &middot; [Features](#features) &middot; [Profiles](#profiles) &middot; [Submods](#submods) &middot; [Build](docs/user/DEVELOPING.md#build-from-source) &middot; [Findings](docs/ai/FINDINGS.md) &middot; [Porting](docs/ai/PORTING.md) &middot; [Changelog](docs/meta/CHANGELOG.md)
 
 <img src="assets/windowed.png" alt="Combat Mission: Black Sea running in a resizable window" width="900" />
 
 </div>
 
 > [!WARNING]
-> This project is work in progress. Downloading it right now will probably not work on your install: every build needs a matching profile. If you have access to agents, read [DEVELOPING.md](docs/user/DEVELOPING.md) to create a profile for your install. Please submit the resulting profile.
+> Coke is experimental. Profiles and default mods are distributed separately through [Combat-Mission-Mods](https://github.com/aktionkokain/Combat-Mission-Mods). Without a matching profile the proxy runs in safe mode. [Copy an agent prompt](docs/user/DEVELOPING.md#agent-prompts) to check your build or create a profile.
 
 <div align="center">
 
@@ -32,9 +32,9 @@ Resizable window, borderless `F11` fullscreen, live UI re-layout, alt-tab withou
 | FPS counter and frame cap | Working |
 | Process priority, affinity and worker boost | Working, optional |
 | Native `coke/` mod loader | Working |
-| `coke-prof` frame, thread and GL profiler | Working (host v4) |
+| `coke-prof` frame, thread and GL profiler | Working |
 | `cokelos` terrain line-of-sight overlay | Experimental, off by default |
-| Other Combat Mission titles | Window and `F11` only until a profile exists |
+| Other Combat Mission titles | Safe mode until a profile matches |
 
 </div>
 
@@ -43,51 +43,25 @@ Resizable window, borderless `F11` fullscreen, live UI re-layout, alt-tab withou
 
 ## Quick start
 
-To play, read [Install](docs/user/INSTALL.md).
-
-To create a profile or help develop, read [Develop](docs/user/DEVELOPING.md).
+[Install Coke](docs/user/INSTALL.md) &middot; [Configure the proxy](docs/ai/CONFIG.md) &middot; [Use the Windows manager](desktop/README.md)
 
 </div>
 
-<div align="center">
+## Develop with an agent
+
+Start with the [copy-and-paste prompts](docs/user/DEVELOPING.md#agent-prompts). Fill in the game build, requirements and expected result. Run offline tests first, then use the separate launch prompt for an isolated playtest.
+
+- [Build a native mod](docs/user/DEVELOPING.md#make-a-native-mod) or [add a profile](docs/user/DEVELOPING.md#add-a-profile-for-a-game-build).
+- [Fix a proxy or manager issue](docs/user/DEVELOPING.md#fix-a-proxy-or-manager-issue) or [launch and playtest](docs/user/DEVELOPING.md#launch-and-playtest).
+- Browse [all skills](skills/README.md), the [architecture graph](skills/coke-mod-overview/SKILL.md) and [script commands and side effects](skills/coke-scripts/SKILL.md).
 
 ## Profiles
 
-A `none` row has no profile yet. Create one for FREE:
-[Develop](docs/user/DEVELOPING.md)
-
-Or donate for a profile: [Donate](docs/DONATIONS.md)
-
-| Game | Profile | Status |
-|---|---|---|
-| Black Sea | [Steam 32-bit](profiles/CM%20Black%20Sea.exe/steam-32.ini) | verified 
-| Black Sea | GOG 32-bit | none | 
-| Cold War | [GOG 32-bit](profiles/CM%20Cold%20War.exe/gog-32.ini) | verified |
-| Cold War | Steam 32-bit | none | no profile yet |
-| Shock Force 2 | [GOG 32-bit](profiles/CM%20Shock%20Force%202.exe/gog-32.ini) | verified |
-| Shock Force 2 | Steam 32-bit | none | 
-| Battle for Normandy | [Battlefront 32-bit](profiles/CM%20Normandy.exe/battlefront-32.ini) | community, partial |
-
-
-</div>
-
-<div align="center">
+Check the [external profile collection](https://github.com/aktionkokain/Combat-Mission-Mods/tree/HEAD/profiles) for your exact game and storefront build. The proxy checks the loaded executable at startup. Look in `coke.log` beside the game for the result. Submit new profiles to Combat-Mission-Mods.
 
 ## Submods
 
-| Mod | Creator | Function |
-|---|---|---|
-| coke-fps | aktion | FPS meter |
-| coke-prof | aktion | Profiler and log dumper |
-| cokelos | aktion | LOS visualizer |
-| [CokeRange](mods/coke-range/README.md) | | Native ground-to-ground range preview for Black Sea Steam x86 |
-| [Coke Shot](mods/coke-camera/README.md) | aktion | RTS-like and free camera |
-
-Extract `coke-mods.zip` or copy the contents of [dist/mods](dist/mods) into
-the game's `coke\` folder. The bundle includes Coke Shot. Create an empty
-`user_consent_coke_camera.txt` in that folder to enable it.
-
-</div>
+The [external mod sources](https://github.com/aktionkokain/Combat-Mission-Mods/tree/HEAD/mods) include an FPS counter, profiler, native range preview and camera controls. Review each mod's compatibility and enable trusted DLLs through the [manager](desktop/README.md). Native code runs inside the game.
 
 <div align="center">
 
@@ -107,10 +81,10 @@ functions. They include local thunks and statically linked library code.
 
 <div align="center">
 
-Support the project including a FULL rewrite of the Combat Mission Engine: [Donations](docs/DONATIONS.md) · aktionkokain@gmail.com
+Support the project including a FULL rewrite of the Combat Mission Engine: [Donations](docs/DONATIONS.md) &middot; aktionkokain@gmail.com
 
 </div>
 
 ## Windows setup and catalog
 
-See [desktop/README.md](desktop/README.md) for the setup wizard, mod manager, companion ZIPs and catalog contribution workflow. The [contributor map](.agents/skills/coke-contributor/SKILL.md) traces the manager and runtime. Build from the desktop folder with PowerShell 7 and ./build.ps1. Existing GitHub releases may predate the desktop tools.
+See [desktop/README.md](desktop/README.md) for the setup wizard, mod manager, companion ZIPs and catalog contribution workflow. The [contributor map](skills/coke-contributor/SKILL.md) traces the manager and runtime. Build from the desktop folder with PowerShell 7 and ./build.ps1. Existing GitHub releases may predate the desktop tools.

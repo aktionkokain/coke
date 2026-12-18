@@ -1154,10 +1154,10 @@ pub unsafe fn retry(cfg: &Config) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const MINI: &str = "\
+    pub(crate) const MINI: &str = "\
 [profile]
 exe = CM Cold War.exe
 build = gog-32
@@ -1179,6 +1179,7 @@ GameView = 0x00826340
 ";
 
     #[test]
+    #[ignore = "run scripts/validate-profiles.ps1 with the external profile directory"]
     fn offline_profile_validation() {
         let root = std::env::var_os("COKE_VALIDATE_PROFILES")
             .map(PathBuf::from)
@@ -1296,11 +1297,12 @@ GameView = 0x00826340
     }
 
     #[test]
+    #[ignore = "run with the default external profile set"]
     fn shipped_cmbs_profile_is_a_normal_file_profile() {
         // The DLL no longer embeds CMBS data; the profile ships as a file like
         // every other title.
-        let rel = format!("{}/CM Black Sea.exe/steam-32.ini", PROFILE_DIR);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
+        let rel = "CM Black Sea.exe/steam-32.ini";
+        let path = PathBuf::from(std::env::var_os("COKE_VALIDATE_PROFILES").unwrap()).join(rel);
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}: {e}"));
         let p = parse(&text, "file").unwrap();
         assert_eq!(p.exe, "CM Black Sea.exe");
@@ -1332,13 +1334,14 @@ GameView = 0x00826340
 
     #[test]
     fn explicit_file_profile_selects() {
-        let rel = format!("{}/CM Black Sea.exe/steam-32.ini", PROFILE_DIR);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
+        let path = std::env::temp_dir().join(format!("coke-profile-{}.ini", std::process::id()));
+        std::fs::write(&path, MINI).unwrap();
         let cfg = Config {
             profile: Some(path.to_string_lossy().into_owned()),
             ..Config::default()
         };
-        let list = candidates(&cfg, "CM Black Sea.exe");
+        let list = candidates(&cfg, "CM Cold War.exe");
+        std::fs::remove_file(&path).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file.as_deref(), Some(path.as_path()));
         assert!(!list[0].require_name_match);
@@ -1398,14 +1401,15 @@ GameView = 0x00826340
     }
 
     #[test]
+    #[ignore = "run with the default external profile set"]
     fn shipped_profiles_parse_and_validate() {
-        let profiles = PROFILE_DIR.to_string();
         for rel in [
-            format!("{profiles}/CM Black Sea.exe/steam-32.ini"),
-            format!("{profiles}/CM Shock Force 2.exe/gog-32.ini"),
-            format!("{profiles}/CM Cold War.exe/gog-32.ini"),
+            String::from("CM Black Sea.exe/steam-32.ini"),
+            String::from("CM Shock Force 2.exe/gog-32.ini"),
+            String::from("CM Cold War.exe/gog-32.ini"),
         ] {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
+            let path =
+                PathBuf::from(std::env::var_os("COKE_VALIDATE_PROFILES").unwrap()).join(&rel);
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}: {e}"));
             let p = parse(&text, &rel).unwrap_or_else(|e| panic!("{rel}: {e}"));
             validate_addresses(&p).unwrap_or_else(|e| panic!("{rel}: {e}"));

@@ -2,7 +2,7 @@
 
 # Installation
 </div>
-This guide is for players. It covers three things:
+For Windows setup, run **CokeSetup.exe**, select the executable and profile, then review and install. Open **CokeManager.exe** to enable mods and edit settings. See the [manager guide](../../desktop/README.md). The following steps cover manual installation.
 
 1. [Install the proxy](#1-install-the-proxy)
 2. [Install a mod](#2-install-a-mod)
@@ -18,7 +18,7 @@ This guide is for players. It covers three things:
 
 ![Copy the DLL, config and PROFILES.zip next to CM Black Sea.exe](../../assets/install.gif)
 
-1. Download `opengl32.dll`, `coke_config.ini` and `PROFILES.zip` from the
+1. Download [PROFILES.zip](https://github.com/aktionkokain/Combat-Mission-Mods/releases/latest/download/PROFILES.zip) separately. Get `opengl32.dll` and `coke_config.ini` from the
    latest release.
 2. Copy all three files into the game folder, next to `CM Black Sea.exe`. On the
    first launch the proxy creates `profiles\` and extracts every profile folder

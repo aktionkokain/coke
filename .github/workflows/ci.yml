@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, feature/desktop-catalog]
   pull_request:
 
 jobs:
@@ -29,22 +29,6 @@ jobs:
           cargo test --locked
           cargo build --locked --release
 
-      - name: Format, lint and build bundled mods
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          . ./scripts/mods.ps1
-          foreach ($mod in Get-CokeMods) {
-            Push-Location (Join-Path mods $mod.Name)
-            try {
-              cargo fmt --check
-              cargo clippy --locked --all-targets --release -- -D warnings
-              cargo build --locked --release
-            } finally {
-              Pop-Location
-            }
-          }
-
       - name: Check x86 first use and OpenGL ordinals
         shell: pwsh
         run: |
@@ -64,9 +48,16 @@ jobs:
       - name: Check the offline range matcher
         run: python -B tests/support/test_range_matcher.py
 
-      - name: Verify release archive contents and consent
+      - name: Package the core DLL and config
         shell: pwsh
         run: ./scripts/package.ps1 -SkipBuild
+
+      - name: Test Windows setup without a sibling catalog
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          ./build.ps1 -Test
+          ./build.ps1
 
   minimum-rust:
     runs-on: windows-latest

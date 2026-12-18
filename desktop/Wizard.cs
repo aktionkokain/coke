@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -35,6 +35,7 @@ class Wizard : Form
     {
         catalog = bundle;
         Text = "Coke Setup Wizard";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 9);
         ClientSize = new Size(540, 390);
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -82,6 +83,7 @@ class Wizard : Form
         try
         {
             game = new Game((string)games.SelectedItem, catalog);
+            game.OfferRecovery(this);
             foreach (string k in game.Profiles())
                 profiles.Items.Add(k);
             if (previous != null && profiles.Items.Contains(previous))
@@ -98,10 +100,27 @@ class Wizard : Form
         }
     }
 
-    void Advance()
+    async void Advance()
     {
         try
         {
+            if (step == 0 && !catalog.Mods.Any())
+            {
+                next.Enabled = false;
+                next.Text = "Loading...";
+                try
+                {
+                    var online = await System.Threading.Tasks.Task.Run(() => Window.Fetch(null));
+                    foreach (var kv in online)
+                        catalog[kv.Key] = kv.Value;
+                }
+                finally
+                {
+                    next.Enabled = true;
+                    next.Text = "&Next >";
+                }
+            }
+
             if (step == 3)
             {
                 if (launch.Checked)
@@ -173,7 +192,9 @@ class Wizard : Form
                 {
                     using (var f = new OpenFileDialog
                     {
-                        Filter = "Combat Mission|CM *.exe"
+                        Title = "Locate a Combat Mission game",
+                        InitialDirectory = Package.Folder(game),
+                        Filter = "Combat Mission game|CM *.exe"
                     }
 
                     )
@@ -192,7 +213,7 @@ class Wizard : Form
                 {
                     status.Text = "Scanning for Combat Mission games...";
                     page.Refresh();
-                    foreach (string path in Game.Discover().OrderByDescending(x => x.EndsWith("CM Black Sea.exe")))
+                    foreach (string path in Game.Discover().Where(x => !Package.Classic(x)).OrderByDescending(x => x.EndsWith("CM Black Sea.exe")))
                         games.Items.Add(path);
                     if (games.Items.Count > 0)
                         games.SelectedIndex = 0;
@@ -203,7 +224,7 @@ class Wizard : Form
             else
             {
                 Line(23, 78, 496, 110, "Destination folder\n" + game.Root + "\n\nProfile\n" + profiles.SelectedItem);
-                Line(23, 187, 492, 91, (File.Exists(game.At("opengl32.dll")) ? "Setup will replace and back up the existing opengl32.dll. " : "Setup will add opengl32.dll. ") + "Setup sets profile= in coke_config.ini. Authorized mods may load at startup. " + game.Describe((string)profiles.SelectedItem));
+                Line(23, 187, 492, 91, (File.Exists(game.At("opengl32.dll")) ? "Setup will replace and back up the existing opengl32.dll. " : "Setup will add opengl32.dll. ") + "Setup will use the selected profile. Enabled mods load at startup. " + game.Describe((string)profiles.SelectedItem));
                 Line(23, 302, 490, 26, "Click Install to begin, or Back to review your selection.");
             }
         }

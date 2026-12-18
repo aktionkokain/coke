@@ -283,35 +283,32 @@ mod tests {
 
     #[test]
     fn release_profile_requires_build_identity_and_rejects_conflicting_matches() {
-        let exe = "CM Black Sea.exe";
-        let ini = include_str!("../profiles/CM Black Sea.exe/steam-32.ini");
+        let exe = "CM Cold War.exe";
+        let ini = profile::tests::MINI;
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("CM Black Sea.exe/steam-32.ini", options)
+        zip.start_file("CM Cold War.exe/gog-32.ini", options)
             .unwrap();
         zip.write_all(ini.as_bytes()).unwrap();
         let bytes = zip.finish().unwrap().into_inner();
 
         let matches = |p: &profile::Profile| {
-            profile::matches_build(p, 0x00a5f000, 0x63d82c90, Some(0xf7b80d9a))
+            profile::matches_build(p, 0x00b2b000, 0x68d02464, Some(0xca318fe2))
         };
         assert!(release_profile(&bytes, exe, matches).unwrap());
-        assert!(!release_profile(&bytes, "CM Cold War.exe", matches).unwrap());
+        assert!(!release_profile(&bytes, "CM Other.exe", matches).unwrap());
         assert!(
             !release_profile(&bytes, exe, |p| {
-                profile::matches_build(p, 0x00a5f000, 0x63d82c90, Some(0))
+                profile::matches_build(p, 0x00b2b000, 0x68d02464, Some(0))
             })
             .unwrap()
         );
 
         let mut zip = zip::ZipWriter::new_append(std::io::Cursor::new(bytes)).unwrap();
-        zip.start_file("CM Black Sea.exe/conflict.ini", options)
+        zip.start_file("CM Cold War.exe/conflict.ini", options)
             .unwrap();
-        zip.write_all(
-            ini.replace("build = steam-32", "build = conflict")
-                .as_bytes(),
-        )
-        .unwrap();
+        zip.write_all(ini.replace("build = gog-32", "build = conflict").as_bytes())
+            .unwrap();
         let bytes = zip.finish().unwrap().into_inner();
         assert!(release_profile(&bytes, exe, matches).is_err());
     }

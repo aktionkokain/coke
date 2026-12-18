@@ -1,6 +1,6 @@
 # Fails when an engine address is hard-coded in src/ instead of living in a
 # profile. Engine addresses are 8-digit absolute VAs (0x00xxxxxx). They belong in
-# profiles/<exe>/<build>.ini as RVAs; see profiles/README.md.
+# profiles/<exe>/<build>.ini as RVAs; see Combat-Mission-Mods/profiles/README.md.
 #
 # Comments and test modules are allowed to mention them (tests may assert on
 # profile values), so those lines are skipped.
@@ -58,7 +58,7 @@ if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host "  $_" }
     Write-Host ""
     Write-Host "Move them into profiles/<exe>/<build>.ini as RVAs (VA - preferred_base)."
-    Write-Host "See profiles/README.md."
+    Write-Host "See Combat-Mission-Mods/profiles/README.md."
     exit 1
 }
 

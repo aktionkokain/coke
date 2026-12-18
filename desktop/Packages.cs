@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-class Package
+partial class Package
 {
     public int schema { get; set; }
     public string id { get; set; }
@@ -59,40 +59,29 @@ class Package
 
     public bool Fits(Game g)
     {
-        return g != null && (games.Length == 0 || games.Contains(Path.GetFileName(g.Exe), StringComparer.OrdinalIgnoreCase));
+        return g != null && ForTitle(g.Exe);
     }
 
     public bool Installed(Game g)
     {
+        if (Content)
+            return Present(g);
+        if (Manual)
+            return false;
         return App ? File.Exists(Launcher) : g != null && File.Exists(g.At(Key));
     }
 
     public bool Active(Game g)
     {
-        return Installed(g) && (App || g.On(Key));
+        return Installed(g) && (Content || App || g.On(Key));
     }
 
     public static List<Package> Load(Catalog c)
     {
         byte[] bytes;
         if (!c.TryGetValue("coke/catalog.json", out bytes))
-            bytes = Catalog.Read(Assembly.GetExecutingAssembly().GetManifestResourceStream("fallback.json"));
-        var result = new JavaScriptSerializer().Deserialize<List<Package>>(Encoding.UTF8.GetString(bytes).TrimStart('\ufeff'));
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in result)
-        {
-            if (m == null || m.schema != 1 || !Regex.IsMatch(m.id, @"^[a-z0-9_-]+$") || !ids.Add(m.id) || m.games == null || !Regex.IsMatch(m.repository, @"^[\w-]+/[\w-][\w.-]*$") || !(m.App ? Regex.IsMatch(m.entry, @"^[\w -]+\.exe$") : m.kind == "native" && m.entry == m.id + ".dll") || (m.settings != null && !Regex.IsMatch(m.settings, @"^[\w-]+\.ini$")))
-                throw new InvalidDataException("Invalid package " + m.id);
-        }
-
-        foreach (string key in c.Mods)
-        {
-            string id = Path.GetFileNameWithoutExtension(key);
-            if (ids.Add(id))
-                result.Add(new Package { id = id, name = id, kind = "native", entry = id + ".dll", games = new string[0], version = "unknown", repository = "aktionkokain/coke" });
-        }
-
-        return result;
+            return new List<Package>();
+        return Library(bytes);
     }
 
     class Client : WebClient
@@ -138,45 +127,26 @@ class Package
 
     public string Download(bool preview = false)
     {
-        var r = Latest();
-        var zip = r.assets.Where(a => a.name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (zip.Length != 1)
-            throw new IOException("Expected one ZIP in " + repository + ". Use Import ZIP to select the Windows release.");
-        var file = zip[0];
-        if (!file.browser_download_url.StartsWith("https://github.com/" + repository + "/releases/download/", StringComparison.OrdinalIgnoreCase) || file.size > 2147483648L)
-            throw new IOException("Unexpected asset.");
-        string tmp = Path.GetTempFileName();
+        string file = Payload();
         try
         {
-            using (var client = ClientForGithub())
-                client.DownloadFile(file.browser_download_url, tmp);
-            if (new FileInfo(tmp).Length != file.size)
-                throw new InvalidDataException("Download incomplete.");
-            if (!String.IsNullOrEmpty(file.digest))
-            {
-                using (var sha = System.Security.Cryptography.SHA256.Create())
-                using (var stream = File.OpenRead(tmp))
-                    if ("sha256:" + BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant() != file.digest)
-                        throw new InvalidDataException("Release checksum mismatch.");
-            }
-
             if (preview)
             {
-                using (var fs = File.OpenRead(tmp))
+                using (var fs = File.OpenRead(file))
                 using (var z = new ZipArchive(fs, ZipArchiveMode.Read))
                 {
                     if (z.Entries.Count(e => Path.GetFileName(e.FullName).Equals(entry, StringComparison.OrdinalIgnoreCase)) != 1)
                         throw new IOException("Missing or duplicate launcher.");
-                    return name + " " + r.tag_name + "   |   " + z.Entries.Count + " ZIP entries   |   " + (String.IsNullOrEmpty(file.digest) ? "No upstream digest" : "SHA-256 verified") + "   |   Launcher found";
+                    return name + " " + version + " | " + z.Entries.Count + " ZIP entries | SHA-256 verified | Launcher found";
                 }
             }
 
-            Extract(tmp, Home, entry, r.tag_name);
-            return r.tag_name;
+            Extract(file, Home, entry, version);
+            return version;
         }
         finally
         {
-            File.Delete(tmp);
+            ReleaseFile(file);
         }
     }
 
