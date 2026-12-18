@@ -136,6 +136,19 @@ class Tests
             Console.WriteLine(String.Join("\n", found));
             foreach (var f in found)
                 Console.WriteLine(String.Join(",", data.MatchGame(f)));
+            var matched = found.Where(x => !Package.Classic(x) && data.MatchGame(x).Any()).ToArray();
+            if (matched.Length > 0)
+            {
+                using (var wizard = new Wizard(data))
+                {
+                    wizard.Opacity = 0;
+                    wizard.ShowInTaskbar = false;
+                    wizard.Show();
+                    wizard.TestChecklist(matched);
+                    wizard.Close();
+                }
+                Console.WriteLine("Wizard selection and review passed: " + matched.Length);
+            }
             var original = found.FirstOrDefault(x => x.EndsWith("CM Black Sea.exe"));
             if (original == null)
             {
