@@ -44,3 +44,5 @@ docs/meta/ISSUES.md
 /.coke-package-*/
 handoff.md
 /temp
+/desktop/*.exe
+/desktop/catalog.json

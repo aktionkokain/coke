@@ -110,3 +110,7 @@ functions. They include local thunks and statically linked library code.
 Support the project including a FULL rewrite of the Combat Mission Engine: [Donations](docs/DONATIONS.md) · aktionkokain@gmail.com
 
 </div>
+
+## Windows setup and catalog
+
+See [desktop/README.md](desktop/README.md) for the setup wizard, mod manager, companion ZIPs and catalog contribution workflow. The [contributor map](.agents/skills/coke-contributor/SKILL.md) traces the manager and runtime. Build from the desktop folder with PowerShell 7 and ./build.ps1. Existing GitHub releases may predate the desktop tools.

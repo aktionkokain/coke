@@ -4,3 +4,4 @@
 *.txt text eol=lf
 *.md text eol=lf
 *.ini text eol=lf
+dist/coke_config.ini -text -diff

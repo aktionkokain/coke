@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "coke_fps",
+  "name": "Coke FPS",
+  "description": "On-screen frame counter",
+  "category": "HUD",
+  "author": "aktion",
+  "kind": "native",
+  "version": "0.1.0",
+  "games": [],
+  "thumbnail": null,
+  "repository": "aktionkokain/coke",
+  "entry": "coke_fps.dll",
+  "settings": null
+}

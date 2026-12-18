@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "coke_range",
+  "name": "Coke Range",
+  "description": "Ground range and visibility preview",
+  "category": "Overlay",
+  "author": "",
+  "kind": "native",
+  "version": "0.1.0",
+  "games": [
+    "CM Black Sea.exe"
+  ],
+  "thumbnail": null,
+  "repository": "aktionkokain/coke",
+  "entry": "coke_range.dll",
+  "settings": null
+}
