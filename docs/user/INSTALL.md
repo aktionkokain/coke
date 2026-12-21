@@ -10,6 +10,16 @@ This guide is for players. It covers three things:
 
 ---
 
+## v.0.1.5 Install instructions.
+
+1. Download CokeSetup.exe and CokeManager.exe
+2. Place them anywhere together and run CokeSetup.exe
+3. Finish the installation and open CokeManager
+4. Download mods, tweak settings and play.
+
+
+# Below will be deprecated, instructions for v0.1.2 
+
 > [!WARNING]
 > Step 1 (the proxy, config and a profile) is REQUIRED. Step 2 is optional.
 > Step 3 explains how the profile is found and verified.
