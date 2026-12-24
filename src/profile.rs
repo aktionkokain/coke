@@ -193,6 +193,15 @@ impl Los {
     }
 }
 
+/// Call sites of the native terrain painter, as RVAs. All are required.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TerrainPaint {
+    pub draw: u32,
+    pub draw_calls: [u32; 2],
+    pub distant_list_call: u32,
+    pub call_list_slot: u32,
+}
+
 /// Native range preview addresses on a matched engine image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RangePreview {
@@ -211,6 +220,7 @@ pub struct RangePreview {
     pub label_draw: u32,
     pub label_width: u32,
     pub label_background: u32,
+    pub terrain_paint: Option<TerrainPaint>,
 }
 
 /// One build of one executable.
@@ -533,6 +543,19 @@ pub fn parse(text: &str, source: &str) -> Result<Profile, String> {
                 let r = p.range.get_or_insert_with(RangePreview::default);
                 let v = num(value)?;
                 match key.to_ascii_lowercase().as_str() {
+                    "terrain_draw" => r.terrain_paint.get_or_insert_default().draw = v,
+                    "terrain_draw_call_1" => {
+                        r.terrain_paint.get_or_insert_default().draw_calls[0] = v
+                    }
+                    "terrain_draw_call_2" => {
+                        r.terrain_paint.get_or_insert_default().draw_calls[1] = v
+                    }
+                    "terrain_distant_call" => {
+                        r.terrain_paint.get_or_insert_default().distant_list_call = v
+                    }
+                    "gl_call_list_slot" => {
+                        r.terrain_paint.get_or_insert_default().call_list_slot = v
+                    }
                     "command_states" => r.command_states = v,
                     "ribbon_pool_off" => r.ribbon_pool_off = v,
                     "draw_call" => r.draw_call = v,
@@ -803,6 +826,20 @@ pub fn validate_addresses(p: &Profile) -> Result<(), String> {
                 return Err(format!("[range] missing {what}"));
             }
             check(&format!("range.{what}"), rva)?;
+        }
+        if let Some(t) = r.terrain_paint {
+            for (what, rva) in [
+                ("terrain_draw", t.draw),
+                ("terrain_draw_call_1", t.draw_calls[0]),
+                ("terrain_draw_call_2", t.draw_calls[1]),
+                ("terrain_distant_call", t.distant_list_call),
+                ("gl_call_list_slot", t.call_list_slot),
+            ] {
+                if rva == 0 {
+                    return Err(format!("[range] missing {what}"));
+                }
+                check(&format!("range.{what}"), rva)?;
+            }
         }
     }
     Ok(())
@@ -1319,6 +1356,18 @@ GameView = 0x00826340
     }
 
     #[test]
+    fn terrain_paint_needs_every_anchor() {
+        let rel = format!("{PROFILE_DIR}/CM Black Sea.exe/steam-32.ini");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        let paint = parse(&text, "t").unwrap().range.unwrap().terrain_paint;
+        assert_eq!(paint.unwrap().draw_calls, [0x39a84f, 0x39a961]);
+        let partial = parse(&text.replace("terrain_draw = ", "; "), "t").unwrap();
+        let e = validate_addresses(&partial).unwrap_err();
+        assert!(e.contains("terrain_draw"), "{e}");
+    }
+
+    #[test]
     fn no_profile_means_safe_mode() {
         let cfg = Config {
             profile: Some("none".to_string()),
@@ -1404,6 +1453,7 @@ GameView = 0x00826340
             format!("{profiles}/CM Black Sea.exe/steam-32.ini"),
             format!("{profiles}/CM Shock Force 2.exe/gog-32.ini"),
             format!("{profiles}/CM Cold War.exe/gog-32.ini"),
+            format!("{profiles}/CM Final Blitzkrieg.exe/steam-32.ini"),
         ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}: {e}"));
