@@ -29,6 +29,10 @@ fields, so tile visibility follows the moved camera.
 
 Set `enabled=0` in `coke-camera.ini` to return to vanilla camera input.
 
+Set `orbit_keys=0` to stop Q/E from orbiting, for example when they are command
+hotkeys in the game's `hotkeys.txt`. The game's own Q/E camera rotation stays
+blocked while the mod is enabled.
+
 When enabled, the host claims the native camera input boundary: engine
 `GetAsyncKeyState` sites see neutral camera input, RMB drag messages and wheel
 messages are consumed by the proxy, and this mod receives cursor and coalesced
