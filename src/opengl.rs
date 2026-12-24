@@ -234,6 +234,9 @@ pub fn fix_layout_viewport(x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i3
     // convention) after a mid-battle resize. Record the rect and let the
     // scene-rect repair handle any misplaced y; the matcher keys on
     // (w, h) = (canvas_w, canvas_h - inset) for ANY canvas the engine used.
+    if inset > 0 && x == 0 && w > 0 && h > 0 && is_scene_rect(w, h) {
+        SCENE_VP_LAST_TICK.store(unsafe { GetTickCount() }, Ordering::Relaxed);
+    }
     if cfg.scene_rect_fix && inset > 0 && x == 0 && w > 0 && h > 0 && is_scene_rect(w, h) {
         scene_vp_observed(x, y, w, h);
         // Diagnostic: capture the battle widget tree once per canvas epoch.
@@ -294,10 +297,19 @@ pub fn in_game_scene() -> bool {
     fbo_age_ms() < 2000
 }
 
+/// True while a battle is on screen, with or without a shadow pass.
+fn battle_on_screen() -> bool {
+    in_game_scene() || tick_age_ms(&SCENE_VP_LAST_TICK) < 2000
+}
+
 /// Milliseconds since the engine last bound an offscreen target, `u32::MAX` if
 /// it never has.
 pub fn fbo_age_ms() -> u32 {
-    let last = FBO_LAST_TICK.load(Ordering::Relaxed);
+    tick_age_ms(&FBO_LAST_TICK)
+}
+
+fn tick_age_ms(tick: &AtomicU32) -> u32 {
+    let last = tick.load(Ordering::Relaxed);
     if last == 0 {
         return u32::MAX;
     }
@@ -1128,7 +1140,7 @@ pub extern "system" fn wglSwapBuffers(hdc: Hdc) -> i32 {
         return unsafe { f(hdc) };
     }
     static BATTLE_ACTIVE: AtomicU32 = AtomicU32::new(0);
-    let battle = in_game_scene() as u32;
+    let battle = battle_on_screen() as u32;
     if BATTLE_ACTIVE.swap(battle, Ordering::Relaxed) != battle {
         SCENE_GENERATION.fetch_add(1, Ordering::Relaxed);
     }

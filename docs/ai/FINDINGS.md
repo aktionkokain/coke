@@ -531,7 +531,9 @@ Per frame, from the viewport log:
 Consequences:
 
 - The shadow FBO is bound only when a 3D scene is rendered. Menus never bind
-  one. This is the reliable "in game" signal (`FBO_LAST_TICK`, 2 s window).
+  one, but battles without a shadow pass do not either (seen on Final
+  Blitzkrieg), so `FBO_LAST_TICK` alone misses them. The battle signal also
+  accepts a recent scene viewport (`SCENE_VP_LAST_TICK`, 2 s window).
 - OpenGL viewport coordinates are bottom-left. Widget rects are top-down. Do not
   mix the two conventions.
 - The FPS overlay and all mod drawing happen in `wglSwapBuffers`, after the real
