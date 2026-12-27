@@ -332,7 +332,7 @@ pub unsafe fn init(instance: Hmodule) {
             profile::Selection::Matched(p) => {
                 log(&format!(
                     "profile: exe={} build={} status={} image=0x{:x} ts=0x{:x} base=0x{base:x} \
-                 slots={} canvas={} scene={} rtti={} los={} terrain={} range={} source={}",
+                 slots={} canvas={} scene={} rtti={} los={} camera={} terrain={} range={} source={}",
                     p.exe,
                     p.build,
                     p.status.tag(),
@@ -343,6 +343,7 @@ pub unsafe fn init(instance: Hmodule) {
                     p.scene.is_some() as u8,
                     p.rtti.len(),
                     p.los.is_some() as u8,
+                    p.camera.is_some() as u8,
                     p.terrain.is_some() as u8,
                     p.range.is_some() as u8,
                     p.source

@@ -5,7 +5,7 @@ title: the engine model, the per-title anchors, and how to extend the mod
 without breaking buying/clicking. Combat Mission: Black Sea (Steam 32-bit) is
 the reference build where the model was first verified. Shock Force 2 (GOG
 32-bit) is a second verified port. Cold War (GOG 32-bit) is a third verified
-port that resolves its battle scene through `[scene] widget_class` rather than
+port that resolves its battle scene through `[scene] owner_ptr`, using
 a static owner global. Facts marked CMBS, SF2 or CW are specific to that build;
 unmarked facts describe the CMBS reference build until a per-title note says
 otherwise.
@@ -442,7 +442,7 @@ d=2 a=0x28045a98 vt=0x00926340 cls=GameView  p=0x13dd6b80 rect=(0,155,2560,1284)
 Use the dump to choose the `[scene]` anchor:
 
 1. If the module image holds the scene widget's parent pointer, use the static
-   chain `owner_ptr -> owner_widget_off -> widget`.
+   chain `owner_ptr -> owner_widget_off -> widget`. Also try one level up.
 2. Otherwise use `widget_class = <class>`. It requires `[canvas]`, the class must
    own the 3D scene (not a parent `View`), and the name must exist in `[rtti]`.
 3. If neither is available, omit `[scene]`. Resize repair still works; only the
@@ -792,7 +792,7 @@ and the [CokeRange porting guide](RANGE-PORTING.md).
 ### Cold War (GOG 32-bit)
 
 Cold War is a verified port. `[canvas]` uses its own app global, and `[scene]`
-uses `widget_class = GameView` because the battle screen has no stable static
+uses the battle object, which also holds the `[camera]` camera, as its static
 owner global. Windowed mode, F11, FPS, mods, live re-layout and battle-scene
 repair all work. Do not copy the SF2 or CMBS canvas/scene addresses into it.
 [titles/cold-war.md](titles/cold-war.md) has the current state.
@@ -881,7 +881,7 @@ The detailed port write-ups live in their own files:
 - [titles/shock-force-2.md](titles/shock-force-2.md) - identity, profile
   anchors, feature status, bugs fixed during the port, live evidence and the
   verification gate.
-- [titles/cold-war.md](titles/cold-war.md) - `widget_class = GameView` scene
+- [titles/cold-war.md](titles/cold-war.md) - `owner_ptr` scene
   anchor, identity, profile anchors and the test result.
 
 Both profiles are `verified`. The support matrix in §0 and the profile files

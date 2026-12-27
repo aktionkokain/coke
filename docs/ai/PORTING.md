@@ -33,6 +33,7 @@ profile supplies only the engine anchors that those generic paths cannot derive.
 | + `[canvas]` | live canvas patch, native UI re-layout after resize/F11/maximize | app canvas and widget rects |
 | + `[scene]` | a stable scene widget/rect for the battle layout override, `scene_rect` API consumers and `cokelos` | scene rect |
 | + `[terrain]` | shared read-only world/heightfield access for dependent features | none |
+| + `[camera]` | camera host API without `[los]`; needs `[canvas]`, `[scene] owner_ptr` and `[terrain]` | controller camera, when a mod moves it |
 | + `[los]` | `cokelos` terrain overlay (opt-in) | none |
 | + `[range]` | CokeRange native Target-style preview, when that build's adapter is verified | two validated battle render call sites |
 
@@ -371,7 +372,7 @@ picking.
    **No stable owner global?** Some builds keep the battle screen only in the
    heap. To tell the cases apart: dump the widget tree with F9 in a battle, take
    the scene widget's parent pointer, then search the module image for that
-   dword. No hit means there is no static anchor. If you do find a candidate
+   dword. No hit: try one level up (appendix B). If you do find a candidate
    global, test it across a menu -> battle -> menu transition; a global that
    merely happens to hold the widget during one battle will be stale after the
    transition. In that case name the scene widget's RTTI class instead:
@@ -705,6 +706,15 @@ profile: ... canvas=1 scene=1 rtti=6
 scene inset learned: 155
 widget dump: summary ... scene=0x27a683e0 scene_rect=Some([0, 155, 2560, 1222])
 widget relayout: 0x27a683e0 (0,155,2560,1222) -> (0,155,2560,1284) scene axis=S/E
+```
+
+Later, a static owner was found one level above that `View`: the battle object,
+stored by its constructor (`FUN_004a3380`) and 0 outside a battle. The profile
+now uses it instead of `widget_class`:
+
+```ini
+[scene]
+owner_ptr = 0x00a78104        ; GameView at +0x20, controller camera at +0x10
 ```
 
 Play test: windowed start, F11, repeated resizes in a campaign battle, HUD

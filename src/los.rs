@@ -46,12 +46,14 @@ fn vt_mapview() -> u32 {
 }
 
 fn vt_camera() -> u32 {
-    profile::los().map(|l| profile_vt(l.vt_camera)).unwrap_or(0)
+    profile::camera_classes()
+        .map(|c| profile_vt(c.vt_camera))
+        .unwrap_or(0)
 }
 
 fn vt_camera_persp() -> u32 {
-    profile::los()
-        .map(|l| profile_vt(l.vt_camera_persp))
+    profile::camera_classes()
+        .map(|c| profile_vt(c.vt_camera_persp))
         .unwrap_or(0)
 }
 
@@ -985,7 +987,7 @@ pub unsafe fn stable_camera() -> Option<Camera> {
 
 pub unsafe fn camera() -> Option<Camera> {
     unsafe {
-        profile::los()?;
+        profile::camera_classes()?;
         let app = los_app_ptr().and_then(|g| rd_u32(g))? as usize;
         if app < 0x10000 || !committed(app, 0x40) {
             return None;
@@ -1021,6 +1023,13 @@ unsafe fn controller_camera_with_ptr() -> Option<(usize, Camera)> {
     }
 }
 
+/// The next battle can reuse this camera address and must not inherit the height.
+pub(crate) fn forget_camera_height() {
+    if let Ok(mut last) = LAST_CAMERA_HEIGHT.lock() {
+        *last = None;
+    }
+}
+
 /// Write the live camera's view fields after re-validating its vtable and
 /// numeric contents. This is the only host-side mutation exposed to `/coke/`
 /// mods; callers never receive the raw pointer or build-specific offsets.
@@ -1043,6 +1052,7 @@ pub unsafe fn camera_apply_command(cmd: &CokeCameraCommand) -> bool {
             return camera_reject("command bounds");
         }
         let Some((ptr, mut cam)) = controller_camera_with_ptr() else {
+            forget_camera_height();
             return camera_reject("controller camera unavailable");
         };
         // The native elevation path can briefly publish a floor-relative
@@ -1136,7 +1146,8 @@ pub unsafe fn camera_apply_command(cmd: &CokeCameraCommand) -> bool {
         if controller_camera_with_ptr().is_none_or(|(current, _)| current != ptr) {
             return camera_reject("controller changed before write");
         }
-        let ok = write_controller_camera_fields(ptr, &cam);
+        let rotated = cmd.yaw != 0.0 || cmd.pitch != 0.0;
+        let ok = write_controller_camera_fields(ptr, &cam, rotated);
         let n = CAMERA_TRACE_COUNT.fetch_add(1, Ordering::Relaxed);
         if n < 12 {
             log(&format!(
@@ -1159,9 +1170,11 @@ pub unsafe fn camera_apply_command(cmd: &CokeCameraCommand) -> bool {
     }
 }
 
-unsafe fn write_controller_camera_fields(ptr: usize, cam: &Camera) -> bool {
+unsafe fn write_controller_camera_fields(ptr: usize, cam: &Camera, rotated: bool) -> bool {
     unsafe {
-        if ptr < 0x10000 || !committed(ptr, 0x100) {
+        let view_valid = profile::camera_classes().map_or(0, |c| c.view_valid_off as usize);
+        let len = 0x100.max(view_valid + 1);
+        if ptr < 0x10000 || !committed(ptr, len) {
             return false;
         }
         let relative_height = if rd_u32(ptr + 0xf8).unwrap_or(0) != 0 {
@@ -1173,13 +1186,7 @@ unsafe fn write_controller_camera_fields(ptr: usize, cam: &Camera) -> bool {
             None
         };
         let mut old = 0u32;
-        if VirtualProtect(
-            ptr as *mut core::ffi::c_void,
-            0x100,
-            PAGE_READWRITE,
-            &mut old,
-        ) == 0
-        {
+        if VirtualProtect(ptr as *mut core::ffi::c_void, len, PAGE_READWRITE, &mut old) == 0 {
             return false;
         }
         let put = |off: usize, v: Vec3| {
@@ -1187,6 +1194,11 @@ unsafe fn write_controller_camera_fields(ptr: usize, cam: &Camera) -> bool {
             core::ptr::write_unaligned((ptr + off + 4) as *mut f32, v.y);
             core::ptr::write_unaligned((ptr + off + 8) as *mut f32, v.z);
         };
+        // The engine does not rebuild the visible area after a pure rotation.
+        // Clear its valid flag, as the native controls do.
+        if view_valid != 0 && rotated {
+            core::ptr::write((ptr + view_valid) as *mut u8, 0);
+        }
         put(0x08, cam.pos);
         put(0x18, cam.dir);
         put(0x28, cam.up);
@@ -1196,7 +1208,7 @@ unsafe fn write_controller_camera_fields(ptr: usize, cam: &Camera) -> bool {
             core::ptr::write_unaligned((ptr + 0xf0) as *mut f32, height);
         }
         let mut ignored = 0u32;
-        VirtualProtect(ptr as *mut core::ffi::c_void, 0x100, old, &mut ignored);
+        VirtualProtect(ptr as *mut core::ffi::c_void, len, old, &mut ignored);
         controller_camera_with_ptr().is_some_and(|(current, actual)| {
             current == ptr
                 && (actual.pos.x - cam.pos.x).abs() < 0.05
@@ -1854,6 +1866,8 @@ pub unsafe fn unit_pos(unit: usize) -> Option<Vec3> {
 /// not the live mouse point.)
 pub unsafe fn cursor_ground() -> Option<Vec3> {
     unsafe {
+        // LOS only. `[camera]` + `[terrain]` must not enable cokelos.
+        profile::los()?;
         let hwnd = MAIN_WINDOW.load(Ordering::Relaxed) as Hwnd;
         if hwnd.is_null() || IsWindow(hwnd) == 0 {
             return None;

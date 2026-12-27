@@ -76,7 +76,7 @@ pub struct Canvas {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Scene {
     /// Static global that holds the scene owner. Zero when the build has no
-    /// stable owner global (Cold War); use `widget_class` instead.
+    /// stable owner global; use `widget_class` instead.
     pub owner_ptr: u32,
     pub blur_quad_ptr: u32,
     /// Resolve the scene widget from the live widget tree by RTTI class.
@@ -132,6 +132,17 @@ pub struct Los {
     pub grid_h_off: u32,
     pub world_w_off: u32,
     pub world_h_off: u32,
+}
+
+/// Camera anchors for the camera host API. Separate from `[los]`, so they do
+/// not enable `cokelos`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct CameraClasses {
+    pub vt_camera: u32,
+    pub vt_camera_persp: u32,
+    /// Object offset (not an RVA) of the engine's visible-area valid flag.
+    /// `0` = not provided.
+    pub view_valid_off: u32,
 }
 
 /// Read-only anchors needed to discover the active heightfield. Keeping these
@@ -230,6 +241,7 @@ pub struct Profile {
     /// Class name -> vtable RVA. Names keep their original case.
     pub rtti: Vec<(String, u32)>,
     pub los: Option<Los>,
+    pub camera: Option<CameraClasses>,
     pub terrain: Option<TerrainMap>,
     pub range: Option<RangePreview>,
     /// Where this profile came from, for the selection log line.
@@ -261,6 +273,9 @@ impl Profile {
         }
         if self.los.is_some() {
             v.push("los");
+        }
+        if self.camera.is_some() {
+            v.push("camera");
         }
         if self.terrain.is_some() {
             v.push("terrain");
@@ -353,6 +368,21 @@ pub fn los() -> Option<&'static Los> {
     profile().and_then(|p| p.los.as_ref())
 }
 
+/// `[camera]` anchors, or the `[los]` vtables when the block is absent.
+pub fn camera_classes() -> Option<CameraClasses> {
+    camera_classes_for(profile()?)
+}
+
+fn camera_classes_for(p: &Profile) -> Option<CameraClasses> {
+    p.camera.or_else(|| {
+        p.los.as_ref().map(|l| CameraClasses {
+            vt_camera: l.vt_camera,
+            vt_camera_persp: l.vt_camera_persp,
+            view_valid_off: 0,
+        })
+    })
+}
+
 pub fn terrain_anchors() -> Option<TerrainMap> {
     let p = profile()?;
     if let Some(t) = &p.terrain {
@@ -399,6 +429,7 @@ pub fn parse(text: &str, source: &str) -> Result<Profile, String> {
         scene: None,
         rtti: Vec::new(),
         los: None,
+        camera: None,
         terrain: None,
         range: None,
         source: source.to_string(),
@@ -444,6 +475,9 @@ pub fn parse(text: &str, source: &str) -> Result<Profile, String> {
                 "canvas" => have_canvas = true,
                 "scene" => have_scene = true,
                 "los" => have_los = true,
+                "camera" => {
+                    p.camera.get_or_insert_default();
+                }
                 "terrain" => have_terrain = true,
                 "range" => {
                     p.range.get_or_insert_with(|| RangePreview {
@@ -578,6 +612,16 @@ pub fn parse(text: &str, source: &str) -> Result<Profile, String> {
                     _ => unknown.push(format!("{section}.{key}")),
                 }
             }
+            "camera" => {
+                let v = num(value)?;
+                let camera = p.camera.get_or_insert_default();
+                match key.to_ascii_lowercase().as_str() {
+                    "vt_camera" => camera.vt_camera = v,
+                    "vt_camera_persp" => camera.vt_camera_persp = v,
+                    "view_valid_off" => camera.view_valid_off = v,
+                    _ => unknown.push(format!("{section}.{key}")),
+                }
+            }
             "terrain" => {
                 if key.eq_ignore_ascii_case("map_globals") {
                     for part in value.split(',') {
@@ -633,6 +677,11 @@ pub fn parse(text: &str, source: &str) -> Result<Profile, String> {
             return Err("[los] has neither world_ptr nor map_globals".to_string());
         }
         p.los = Some(los.with_defaults());
+    }
+    if p.camera
+        .is_some_and(|c| c.vt_camera == 0 && c.vt_camera_persp == 0)
+    {
+        return Err("[camera] has no camera vtable".to_string());
     }
     if have_terrain {
         if terrain.world_ptr == 0 && terrain.map_globals.is_empty() {
@@ -735,6 +784,26 @@ pub fn validate_addresses(p: &Profile) -> Result<(), String> {
         }
         for g in &l.map_globals {
             check("los.map_globals", *g)?;
+        }
+    }
+    if let Some(c) = &p.camera {
+        check("camera.vt_camera", c.vt_camera)?;
+        check("camera.vt_camera_persp", c.vt_camera_persp)?;
+        if c.view_valid_off > 0x1000 {
+            return Err(format!(
+                "camera.view_valid_off 0x{:x} is too large",
+                c.view_valid_off
+            ));
+        }
+        // Without these the mod captures native input and every command is
+        // dropped.
+        if p.canvas.is_none()
+            || p.scene.as_ref().is_none_or(|s| s.owner_ptr == 0)
+            || terrain_anchors_for(p).is_none()
+        {
+            return Err(
+                "[camera] requires [canvas], [scene] owner_ptr and terrain anchors".to_string(),
+            );
         }
     }
     if let Some(t) = &p.terrain {
@@ -1019,6 +1088,7 @@ pub(crate) fn same_facts(a: &Profile, b: &Profile) -> bool {
         && a.scene == b.scene
         && a.rtti == b.rtti
         && a.los == b.los
+        && a.camera == b.camera
         && a.terrain == b.terrain
         && a.range == b.range
 }
@@ -1273,7 +1343,7 @@ GameView = 0x00826340
 
     #[test]
     fn scene_can_be_resolved_by_widget_class() {
-        // Cold War has no stable scene-owner global; the battle GameView is
+        // No stable scene-owner global here; the battle GameView is
         // reachable only through the live widget tree.
         let text = format!("{MINI}\n[scene]\nwidget_class = GameView\ntop_inset = 155\n");
         let p = parse(&text, "test").unwrap();
@@ -1286,6 +1356,31 @@ GameView = 0x00826340
         assert_eq!(scene.owner_widget_off, 0x20);
         assert_eq!(scene.widget_rect_off, 0x10);
         validate_addresses(&p).unwrap();
+    }
+
+    #[test]
+    fn camera_classes_do_not_need_a_los_block() {
+        let camera = "[camera]\nvt_camera = 0x00822de8\nvt_camera_persp = 0x00822e10\n";
+        let scene = "[scene]\nowner_ptr = 0x00a78104\nowner_widget_off = 0x20\n";
+        let terrain = "[terrain]\nmap_globals = 0x00a728f4\nvt_action_map = 0x00821c90\n";
+        let p = parse(&format!("{MINI}\n{scene}{camera}{terrain}"), "test").unwrap();
+        assert_eq!(p.camera.unwrap().vt_camera_persp, 0x822e10);
+        assert_eq!(p.camera.unwrap().view_valid_off, 0);
+        assert!(p.los.is_none());
+        validate_addresses(&p).unwrap();
+        assert_eq!(camera_classes_for(&p), p.camera);
+        let mut no_canvas = p.clone();
+        no_canvas.canvas = None;
+        assert!(validate_addresses(&no_canvas).is_err());
+        // `[camera]` without an owner or terrain must be refused.
+        for missing in [format!("{scene}{camera}"), format!("{camera}{terrain}")] {
+            let p = parse(&format!("{MINI}\n{missing}"), "test").unwrap();
+            assert!(validate_addresses(&p).unwrap_err().contains("[camera]"));
+        }
+        let far = format!("{MINI}\n{scene}{camera}view_valid_off = 0x2000\n{terrain}");
+        assert!(validate_addresses(&parse(&far, "test").unwrap()).is_err());
+        let e = parse(&format!("{MINI}\n[camera]\n"), "test").unwrap_err();
+        assert!(e.contains("camera vtable"), "{e}");
     }
 
     #[test]
@@ -1314,7 +1409,26 @@ GameView = 0x00826340
         assert_eq!(scene.top_inset, 155);
         assert_eq!(p.rtti_rva("View"), Some(0x7ac7b4));
         assert_eq!(p.rtti_rva("CommandButtonPanel"), Some(0x7992d8));
-        assert!(p.los.is_some());
+        // No `[camera]` block: the camera API falls back to the `[los]` vtables.
+        let los = p.los.as_ref().unwrap();
+        assert!(p.camera.is_none());
+        assert_eq!(
+            camera_classes_for(&p),
+            Some(CameraClasses {
+                vt_camera: los.vt_camera,
+                vt_camera_persp: los.vt_camera_persp,
+                view_valid_off: 0,
+            })
+        );
+        validate_addresses(&p).unwrap();
+    }
+
+    #[test]
+    fn shipped_cold_war_profile_has_a_camera_without_los() {
+        let text = include_str!("../profiles/CM Cold War.exe/gog-32.ini");
+        let p = parse(text, "test").unwrap();
+        assert!(p.los.is_none());
+        assert_eq!(camera_classes_for(&p).unwrap().view_valid_off, 0x11c);
         validate_addresses(&p).unwrap();
     }
 
