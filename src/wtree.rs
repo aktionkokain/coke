@@ -488,7 +488,7 @@ pub unsafe fn dump_widget_tree(reason: u32) {
 /// The widget that owns the 3D scene.
 ///
 /// Preferred anchor: the profile's stable scene-owner global. Some builds
-/// (Cold War) only keep the battle screen in the heap, reachable through the
+/// only keep the battle screen in the heap, reachable through the
 /// widget tree. In that case `[scene] widget_class` names the RTTI class to
 /// resolve from the live tree instead (e.g. `GameView`).
 pub unsafe fn scene_widget() -> Option<usize> {

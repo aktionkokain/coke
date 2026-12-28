@@ -104,6 +104,12 @@ grid_h_off = 0xa4
 world_w_off = 0x04
 world_h_off = 0x08
 
+[camera]                      ; optional: camera host API without [los]; needs
+                              ; [canvas], [scene] owner_ptr and [terrain]
+vt_camera = 0x00822de8        ; Cold War example
+vt_camera_persp = 0x00822e10
+view_valid_off = 0x11c        ; optional: visible-area valid flag, cleared on rotation
+
 [terrain]                     ; optional: shared read-only heightfield anchors
 world_ptr = 0x0097a6ac
 map_globals = 0x00974ea4,0x00974ea8
@@ -123,8 +129,9 @@ Absence of `[los]` means "cokelos unavailable", not an error.
 `[terrain]` records only read-only world/heightfield anchors, independently of
 the fuller `[los]` block. This lets a feature reuse verified terrain access
 without making CokeLOS appear available. It enables the shared host ABI's
-`terrain` and `terrain_height` functions; camera, unit and occlusion interfaces
-still require `[los]`. `[range]` enables the CokeRange native
+`terrain` and `terrain_height` functions; unit and occlusion interfaces
+still require `[los]`; the camera needs `[camera]` or `[los]`.
+`[range]` enables the CokeRange native
 preview only when the complete adapter and its dependencies are verified for
 that exact executable build. It requires the stable scene owner and terrain
 anchors, plus native trace, ribbon, point-vtable, HUD, and label addresses. These
@@ -154,7 +161,7 @@ runtime call-byte validation.
 
 `[scene]` needs one way to reach the widget that owns the 3D scene. Prefer the
 stable `owner_ptr -> owner_widget_off -> widget` chain. When a build keeps the
-battle screen only in the heap (Cold War), use `widget_class = GameView`
+battle screen only in the heap, use `widget_class = GameView`
 instead: the proxy resolves that RTTI class from the live widget tree. The
 fallback requires `[canvas]` so the app/root widget can be found, and the class
 name must match an `[rtti]` class exactly.

@@ -552,6 +552,9 @@ unsafe extern "system" fn host_camera_apply(cmd: *const CokeCameraCommand) -> i3
 
 /// The game's presentation thread owns controller camera mutations between frames.
 pub(crate) unsafe fn apply_queued_camera(battle: bool) {
+    if !battle {
+        forget_camera_height();
+    }
     let pending = CAMERA_COMMANDS
         .try_lock()
         .ok()
